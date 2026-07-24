@@ -15,6 +15,7 @@
 # sbt generated files
 target/
 project/target/
+project/project/target/
 
 # BSP (Build Server Protocol)
 .bsp/
