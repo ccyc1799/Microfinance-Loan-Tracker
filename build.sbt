@@ -5,7 +5,7 @@ lazy val root = (project in file("."))
     name := "microfinance-loan-tracker",
     fork := true,
     libraryDependencies += "org.scalafx" %% "scalafx" % "21.0.0-R32",
-    scalacOptions ++= Seq("-Wunused:all")
+    scalacOptions ++= Seq("-Wunused:all", "-deprecation")
   )
 
 // JavaFX platform-specific native libraries
