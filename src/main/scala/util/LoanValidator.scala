@@ -1,113 +1,43 @@
+/**loan validator*/
+
 package util
 
 import models.*
+import scala.util.Try
 
-/**
- * Utility object for validating borrower details, loan applications, and repayments.
- */
-object LoanValidator {
+/** Validates user-entered details before immutable domain objects are created. */
+object LoanValidator:
+  private def nonBlank(value: String, label: String): Either[Throwable, String] =
+    Option(value.trim).filter(_.nonEmpty).toRight(IllegalArgumentException(s"$label is required."))
 
-  /**
-   * Validates borrower registration details.
-   */
-  def validateBorrower(
-      name: String,
-      id: String,
-      contact: String,
-      incomeBracket: String
-  ): Either[Throwable, Borrower] = {
-    if (name.trim.isEmpty) {
-      Left(new IllegalArgumentException("Borrower name cannot be empty."))
-    } else if (id.trim.isEmpty) {
-      Left(new IllegalArgumentException("Borrower ID cannot be empty."))
-    } else if (contact.trim.isEmpty) {
-      Left(new IllegalArgumentException("Contact number cannot be empty."))
-    } else if (incomeBracket.trim.isEmpty) {
-      Left(new IllegalArgumentException("Income bracket cannot be empty."))
-    } else {
-      Right(Borrower(id.trim, name.trim, contact.trim, incomeBracket.trim))
+  private def decimal(value: String, label: String): Either[Throwable, Double] =
+    Try(value.trim.toDouble).toEither.left.map(_ => IllegalArgumentException(s"$label must be a number."))
+
+  def borrower(name: String, id: String, contact: String, income: String): Either[Throwable, Borrower] =
+    for
+      validName <- nonBlank(name, "Name")
+      validId <- nonBlank(id, "Borrower ID")
+      validContact <- nonBlank(contact, "Contact")
+      validIncome <- nonBlank(income, "Income bracket")
+    yield Borrower(validId, validName, validContact, validIncome)
+
+  def loan(loanType: String, loanId: String, borrowerId: String, amountText: String, rateText: String, termText: String, date: String): Either[Throwable, Loan] =
+    for
+      validLoanId <- nonBlank(loanId, "Loan ID")
+      amount <- decimal(amountText, "Loan amount")
+      rate <- decimal(rateText, "Interest rate")
+      term <- Try(termText.trim.toInt).toEither.left.map(_ => IllegalArgumentException("Term must be a whole number."))
+      validAmount <- Either.cond(amount > 0 && amount <= 25000, amount, InvalidLoanAmountException("Loan amount must be between RM0.01 and RM25,000."))
+      validRate <- Either.cond(rate >= 0 && rate <= 0.30, rate, IllegalArgumentException("Interest rate must be from 0 to 0.30."))
+      validTerm <- Either.cond(term > 0 && term <= 60, term, IllegalArgumentException("Term must be from 1 to 60 months."))
+      validLoan <- loanType match
+        case "Emergency" if validAmount > 2000 => Left(InvalidLoanAmountException("Emergency loans cannot exceed RM2,000."))
+        case "Emergency" => Right(EmergencyLoan(validLoanId, borrowerId, validAmount, validRate, validTerm, 0, date))
+        case _ => Right(MicroBusinessLoan(validLoanId, borrowerId, validAmount, validRate, validTerm, 0, date))
+    yield validLoan
+
+  def repayment(amountText: String, loan: Loan): Either[Throwable, Double] =
+    decimal(amountText, "Repayment amount").flatMap { amount =>
+      Either.cond(amount > 0 && amount <= loan.remainingBalance, amount,
+        InsufficientFundsException("Repayment must be positive and no more than the remaining balance."))
     }
-  }
-
-  /**
-   * Validates loan request details and creates the appropriate Loan instance.
-   */
-  def validateLoan(
-      loanType: String,
-      loanId: String,
-      borrowerId: String,
-      amountStr: String,
-      interestRateStr: String,
-      termMonthsStr: String,
-      disbursedDate: String
-  ): Either[Throwable, Loan] = {
-    for {
-      amount <- scala.util.Try(amountStr.toDouble).toEither.left.map(exception =>
-        new InvalidLoanAmountException("Loan amount must be a valid number.")
-      )
-      interestRate <- scala.util.Try(interestRateStr.toDouble).toEither.left.map(exception =>
-        new IllegalArgumentException("Interest rate must be a valid number.")
-      )
-      termMonths <- scala.util.Try(termMonthsStr.toInt).toEither.left.map(exception =>
-        new IllegalArgumentException("Term must be a valid number of months.")
-      )
-      validatedAmount <- {
-        if (amount <= 0.0) {
-          Left(new InvalidLoanAmountException("Loan amount must be greater than zero."))
-        } else if (loanType == "EmergencyLoan" && amount > 2000.0) {
-          Left(new InvalidLoanAmountException("Emergency Loan amount cannot exceed $2,000."))
-        } else if (loanType == "MicroBusinessLoan" && amount > 25000.0) {
-          Left(new InvalidLoanAmountException("Micro-Business Loan amount cannot exceed $25,000."))
-        } else {
-          Right(amount)
-        }
-      }
-      validatedRate <- {
-        if (interestRate < 0.0 || interestRate > 1.0) {
-          Left(new IllegalArgumentException("Interest rate must be between 0.0 and 1.0 (e.g., 0.08 for 8%)."))
-        } else {
-          Right(interestRate)
-        }
-      }
-      validatedTerm <- {
-        if (termMonths <= 0) {
-          Left(new IllegalArgumentException("Loan term must be at least 1 month."))
-        } else {
-          Right(termMonths)
-        }
-      }
-    } yield {
-      if (loanType == "EmergencyLoan") {
-        EmergencyLoan(loanId, borrowerId, validatedAmount, validatedRate, validatedTerm, 0.0, disbursedDate)
-      } else {
-        MicroBusinessLoan(loanId, borrowerId, validatedAmount, validatedRate, validatedTerm, 0.0, disbursedDate)
-      }
-    }
-  }
-
-  /**
-   * Validates a loan repayment transaction.
-   */
-  def validateRepayment(
-      amountStr: String,
-      loan: Loan,
-      availableWalletBalance: Double
-  ): Either[Throwable, Double] = {
-    for {
-      amount <- scala.util.Try(amountStr.toDouble).toEither.left.map(exception =>
-        new IllegalArgumentException("Repayment amount must be a valid number.")
-      )
-      validatedAmount <- {
-        if (amount <= 0.0) {
-          Left(new IllegalArgumentException("Repayment amount must be positive."))
-        } else if (amount > loan.remainingBalance) {
-          Left(new InsufficientFundsException("Repayment amount exceeds the remaining loan balance."))
-        } else if (amount > availableWalletBalance) {
-          Left(new InsufficientFundsException("Repayment amount exceeds the borrower's wallet balance."))
-        } else {
-          Right(amount)
-        }
-      }
-    } yield validatedAmount
-  }
-}

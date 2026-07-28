@@ -1,172 +1,56 @@
+/**persistence*/
+
 package util
 
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Path, Paths}
 import models.*
-import java.io.{File, PrintWriter}
+import scala.jdk.CollectionConverters.*
 import scala.util.Try
-import scala.io.Source
 
-/**
- * Handles persistence of borrowers and loans to CSV files in the resources directory.
- */
-object Persistence {
+/** Reads and writes the application's small CSV data files using guarded operations. */
+object Persistence:
+  private val resourceFolder: Path = Paths.get("src", "main", "resources")
+  private val borrowersPath: Path = resourceFolder.resolve("borrowers.csv")
+  private val loansPath: Path = resourceFolder.resolve("loans.csv")
 
-  private val resourcesDirectoryPath: String = "src/main/resources"
-  private val borrowersFile: File = new File(s"$resourcesDirectoryPath/borrowers.csv")
-  private val loansFile: File = new File(s"$resourcesDirectoryPath/loans.csv")
+  def initialize(): Either[Throwable, Unit] = Try(Files.createDirectories(resourceFolder)).map(_ => ()).toEither
 
-  /**
-   * Initializes the CSV files with headers and seed data if they do not exist.
-   */
-  def initialize(): Either[Throwable, Unit] = {
-    Try {
-      val resourcesDir = new File(resourcesDirectoryPath)
-      if (!resourcesDir.exists()) {
-        resourcesDir.mkdirs()
-      }
+  def loadBorrowers(): Either[Throwable, Repository[Borrower]] =
+    read(borrowersPath).map(lines => Repository(lines.drop(1).flatMap(parseBorrower)))
 
-      if (!borrowersFile.exists()) {
-        val writer = new PrintWriter(borrowersFile)
-        try {
-          writer.println("id,name,contact,incomeBracket")
-          // Seed data
-          writer.println("B001,John Doe,+123456789,Low")
-          writer.println("B002,Jane Smith,+987654321,Medium")
-          writer.println("B003,Bob Johnson,+112233445,Low")
-        } finally {
-          writer.close()
-        }
-      }
+  def loadLoans(): Either[Throwable, Repository[Loan]] =
+    read(loansPath).map(lines => Repository(lines.drop(1).flatMap(parseLoan)))
 
-      if (!loansFile.exists()) {
-        val writer = new PrintWriter(loansFile)
-        try {
-          writer.println("loanType,loanId,borrowerId,amount,interestRate,termMonths,repaidAmount,disbursedDate")
-          // Seed data
-          writer.println("MicroBusinessLoan,L001,B001,5000.0,0.08,12,1200.0,2026-01-15")
-          writer.println("EmergencyLoan,L002,B002,1000.0,0.05,3,1000.0,2026-03-10")
-          writer.println("MicroBusinessLoan,L003,B003,12000.0,0.12,24,0.0,2026-06-01")
-        } finally {
-          writer.close()
-        }
-      }
-    }.toEither
-  }
+  def saveBorrowers(repository: Repository[Borrower]): Either[Throwable, Unit] =
+    write(borrowersPath, "id,name,contact,incomeBracket" :: repository.all.map(borrower => s"${borrower.id},${borrower.name},${borrower.contact},${borrower.incomeBracket}"))
 
-  /**
-   * Loads all borrowers from the CSV file.
-   */
-  def loadBorrowers(): Either[Throwable, Repository[Borrower]] = {
-    Try {
-      if (!borrowersFile.exists()) {
-        Repository[Borrower]()
-      } else {
-        val source = Source.fromFile(borrowersFile)
-        try {
-          val lines = source.getLines().toList
-          if (lines.isEmpty) {
-            Repository[Borrower]()
-          } else {
-            val dataLines = lines.tail
-            val parsedBorrowers = dataLines.flatMap { line =>
-              val parts = line.split(",", -1).map(_.trim)
-              if (parts.length >= 4) {
-                Some(Borrower(parts(0), parts(1), parts(2), parts(3)))
-              } else {
-                None
-              }
-            }
-            Repository[Borrower](parsedBorrowers)
-          }
-        } finally {
-          source.close()
-        }
-      }
-    }.toEither
-  }
+  def saveLoans(repository: Repository[Loan]): Either[Throwable, Unit] =
+    write(loansPath, "loanType,loanId,borrowerId,amount,interestRate,termMonths,repaidAmount,disbursedDate" :: repository.all.map(loan =>
+      s"${loanType(loan)},${loan.loanId},${loan.borrowerId},${loan.amount},${loan.interestRate},${loan.termMonths},${loan.repaidAmount},${loan.disbursedDate}"))
 
-  /**
-   * Saves all borrowers to the CSV file.
-   */
-  def saveBorrowers(repository: Repository[Borrower]): Either[Throwable, Unit] = {
-    Try {
-      val writer = new PrintWriter(borrowersFile)
-      try {
-        writer.println("id,name,contact,incomeBracket")
-        repository.all.foreach { borrower =>
-          writer.println(s"${borrower.id},${borrower.name},${borrower.contact},${borrower.incomeBracket}")
-        }
-      } finally {
-        writer.close()
-      }
-    }.toEither
-  }
+  private def read(path: Path): Either[Throwable, List[String]] =
+    Try(Option.when(Files.exists(path))(Files.readAllLines(path, StandardCharsets.UTF_8).asScala.toList).getOrElse(List.empty)).toEither
 
-  /**
-   * Loads all loans from the CSV file.
-   */
-  def loadLoans(): Either[Throwable, Repository[Loan]] = {
-    Try {
-      if (!loansFile.exists()) {
-        Repository[Loan]()
-      } else {
-        val source = Source.fromFile(loansFile)
-        try {
-          val lines = source.getLines().toList
-          if (lines.isEmpty) {
-            Repository[Loan]()
-          } else {
-            val dataLines = lines.tail
-            val parsedLoans = dataLines.flatMap { line =>
-              val parts = line.split(",", -1).map(_.trim)
-              if (parts.length >= 8) {
-                val loanType = parts(0)
-                val loanId = parts(1)
-                val borrowerId = parts(2)
-                val amount = parts(3).toDouble
-                val interestRate = parts(4).toDouble
-                val termMonths = parts(5).toInt
-                val repaidAmount = parts(6).toDouble
-                val disbursedDate = parts(7)
+  private def write(path: Path, lines: List[String]): Either[Throwable, Unit] =
+    Try(Files.write(path, lines.asJava, StandardCharsets.UTF_8)).map(_ => ()).toEither
 
-                loanType match {
-                  case "MicroBusinessLoan" =>
-                    Some(MicroBusinessLoan(loanId, borrowerId, amount, interestRate, termMonths, repaidAmount, disbursedDate))
-                  case "EmergencyLoan" =>
-                    Some(EmergencyLoan(loanId, borrowerId, amount, interestRate, termMonths, repaidAmount, disbursedDate))
-                  case _ =>
-                    None
-                }
-              } else {
-                None
-              }
-            }
-            Repository[Loan](parsedLoans)
-          }
-        } finally {
-          source.close()
-        }
-      }
-    }.toEither
-  }
+  private def parseBorrower(line: String): Option[Borrower] = line.split(",", -1).toList match
+    case id :: name :: contact :: income :: Nil => LoanValidator.borrower(name, id, contact, income).toOption
+    case _ => None
 
-  /**
-   * Saves all loans to the CSV file.
-   */
-  def saveLoans(repository: Repository[Loan]): Either[Throwable, Unit] = {
-    Try {
-      val writer = new PrintWriter(loansFile)
-      try {
-        writer.println("loanType,loanId,borrowerId,amount,interestRate,termMonths,repaidAmount,disbursedDate")
-        repository.all.foreach { loan =>
-          val loanType = loan match {
-            case _: MicroBusinessLoan => "MicroBusinessLoan"
-            case _: EmergencyLoan     => "EmergencyLoan"
-          }
-          writer.println(s"$loanType,${loan.loanId},${loan.borrowerId},${loan.amount},${loan.interestRate},${loan.termMonths},${loan.repaidAmount},${loan.disbursedDate}")
-        }
-      } finally {
-        writer.close()
-      }
-    }.toEither
-  }
-}
+  private def parseLoan(line: String): Option[Loan] = line.split(",", -1).toList match
+    case loanKind :: loanId :: borrowerId :: amount :: rate :: term :: repaid :: date :: Nil =>
+      for
+        loan <- LoanValidator.loan(if loanKind == "EmergencyLoan" then "Emergency" else "MicroBusiness", loanId, borrowerId, amount, rate, term, date).toOption
+        paid <- Try(repaid.toDouble).toOption
+      yield withRepayment(loan, paid)
+    case _ => None
+
+  private def withRepayment(loan: Loan, paid: Double): Loan = loan match
+    case business: MicroBusinessLoan => business.copy(repaidAmount = paid)
+    case emergency: EmergencyLoan => emergency.copy(repaidAmount = paid)
+
+  private def loanType(loan: Loan): String = loan match
+    case _: MicroBusinessLoan => "MicroBusinessLoan"
+    case _: EmergencyLoan => "EmergencyLoan"

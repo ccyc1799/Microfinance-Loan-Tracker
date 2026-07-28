@@ -1,38 +1,20 @@
-import scalafx.application.JFXApp3
-import scalafx.application.Platform
+import scalafx.application.{JFXApp3, Platform}
 import scalafx.scene.Scene
 import ui.AppUi
 import util.Persistence
 
-/**
- * Root entry point for the Microfinance Loan Tracker application.
- * Extends JFXApp3 from ScalaFX.
- */
-object Main extends JFXApp3 {
-
-  /**
-   * Initializes the application lifecycle, files, and displays the main window stage.
-   */
-  override def start(): Unit = {
-    val initResult = for {
+/** Starts the ScalaFX Microfinance Loan Tracker window. */
+object Main extends JFXApp3:
+  override def start(): Unit =
+    (for
       _ <- Persistence.initialize()
       borrowers <- Persistence.loadBorrowers()
       loans <- Persistence.loadLoans()
-    } yield (borrowers, loans)
-
-    initResult match {
-      case Left(exception) =>
-        println(s"Fatal Error initializing application data: ${exception.getMessage}")
-        exception.printStackTrace()
-        Platform.exit()
-      case Right((borrowers, loans)) =>
-        val appUi = new AppUi(borrowers, loans)
-        stage = new JFXApp3.PrimaryStage {
-          title = "Microfinance Loan Tracker (SDG 1)"
-          scene = new Scene(1000, 650) {
-            root = appUi.mainLayout
-          }
-        }
-    }
-  }
-}
+    yield (borrowers, loans)).fold(
+      problem => { Console.err.println(s"Could not start the application: ${problem.getMessage}"); Platform.exit() },
+      repositories => stage = new JFXApp3.PrimaryStage:
+        title = "Microfinance Loan Tracker | SDG 1"
+        minWidth = 850; minHeight = 560
+        scene = new Scene(1100, 720):
+          root = new AppUi(repositories._1, repositories._2).mainLayout
+    )

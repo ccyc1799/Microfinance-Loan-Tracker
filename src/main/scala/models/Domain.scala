@@ -1,220 +1,92 @@
+/**main.scala*/
 package models
 
-/**
- * Trait defining the behavior for items that can be repaid.
- * This provides shared, DRY (Don't Repeat Yourself) logic for calculating
- * remaining balances and checking repayment status.
- */
-trait Repayable {
+/** Identifies domain records that can be stored and selected consistently. */
+trait Identified:
+  def id: String
+
+/** Shares balance calculations for every loan that accepts repayments. */
+trait Repayable:
   def amount: Double
   def repaidAmount: Double
-
-  /**
-   * Calculates the remaining balance on the loan.
-   * Ensures that the balance does not fall below zero.
-   */
-  def remainingBalance: Double = {
-    val balance = amount - repaidAmount
-    if (balance < 0.0) 0.0 else balance
-  }
-
-  /**
-   * Checks if the loan is fully repaid.
-   */
+  def remainingBalance: Double = math.max(0.0, totalDue - repaidAmount)
   def isFullyRepaid: Boolean = remainingBalance <= 0.001
-}
+  def totalDue: Double
 
-/**
- * Abstract class representing a person.
- */
-abstract class Person {
-  def id: String
+/** Represents a person involved in the community lending service. */
+abstract class Person extends Identified:
   def name: String
   def contact: String
-}
 
-/**
- * Case class representing a borrower.
- */
-case class Borrower(
-    override val id: String,
-    override val name: String,
-    override val contact: String,
-    incomeBracket: String
-) extends Person
+/** Stores an applicant's identity and income category. */
+case class Borrower(id: String, name: String, contact: String, incomeBracket: String)
+    extends Person
 
-/**
- * Case class representing a loan officer.
- */
-case class LoanOfficer(
-    override val id: String,
-    override val name: String,
-    override val contact: String,
-    department: String
-) extends Person
+/** Stores a loan officer's identity and assigned service area. */
+case class LoanOfficer(id: String, name: String, contact: String, serviceArea: String)
+    extends Person
 
-/**
- * Case class representing an entry in a loan's repayment schedule.
- */
-case class RepaymentScheduleEntry(
-    monthNumber: Int,
-    amountDue: Double
-)
+/** Represents one planned monthly instalment. */
+case class RepaymentScheduleEntry(monthNumber: Int, amountDue: Double)
 
-/**
- * Abstract class representing a microfinance loan.
- * Extends the Repayable trait for shared repayment calculations.
- */
-abstract class Loan extends Repayable {
+/** Defines the common contract for all loan products. */
+// ai-assisted: #1
+// why: I used AI to compare a sealed loan hierarchy with a single conditional class, then kept the subclass design.
+sealed trait Loan extends Identified, Repayable:
   def loanId: String
+  def id: String = loanId
   def borrowerId: String
   def amount: Double
   def interestRate: Double
   def termMonths: Int
   def repaidAmount: Double
   def disbursedDate: String
-
-  /**
-   * Calculates the total interest of this loan.
-   */
-  def calculateTotalInterest: Double
-
-  /**
-   * Generates the list of repayment schedule entries.
-   */
+  def calculateInterest: Double
+  def totalDue: Double = amount + calculateInterest
   def repaymentSchedule: List[RepaymentScheduleEntry]
+  def isAtRisk: Boolean = !isFullyRepaid && (remainingBalance > amount * 0.65 || interestRate >= 0.15)
 
-  /**
-   * Helper to check if a loan is at risk/overdue.
-   * A loan is considered at risk if it is not fully repaid and either
-   * the principal amount is large or the interest rate is high.
-   */
-  def isAtRisk: Boolean = {
-    !isFullyRepaid && (amount > 10000.0 || interestRate > 0.15)
-  }
-}
-
-/**
- * Represents a micro-business loan, typically larger amounts with standard flat-rate interest.
- */
+/** Charges simple annual interest for income-generating micro-business loans. */
 case class MicroBusinessLoan(
-    override val loanId: String,
-    override val borrowerId: String,
-    override val amount: Double,
-    override val interestRate: Double,
-    override val termMonths: Int,
-    override val repaidAmount: Double,
-    override val disbursedDate: String
-) extends Loan {
+    loanId: String, borrowerId: String, amount: Double, interestRate: Double,
+    termMonths: Int, repaidAmount: Double, disbursedDate: String
+) extends Loan:
+  override def calculateInterest: Double = amount * interestRate * termMonths.toDouble / 12.0
+  override def repaymentSchedule: List[RepaymentScheduleEntry] =
+    InterestCalculator.equalSchedule(totalDue, termMonths)
 
-  /**
-   * Calculates standard flat-rate interest based on the loan term.
-   */
-  override def calculateTotalInterest: Double = {
-    amount * interestRate * (termMonths.toDouble / 12.0)
-  }
-
-  /**
-   * Generates a monthly repayment schedule splitting the principal and interest.
-   */
-  override def repaymentSchedule: List[RepaymentScheduleEntry] = {
-    val totalInterest = calculateTotalInterest
-    val totalRepayment = amount + totalInterest
-    val monthlyPayment = totalRepayment / termMonths.toDouble
-    (1 to termMonths).toList.map { monthNumber =>
-      RepaymentScheduleEntry(monthNumber, monthlyPayment)
-    }
-  }
-}
-
-/**
- * Represents an emergency loan, typically smaller amounts with a grace period.
- */
+/** Charges a small emergency fee plus interest only after its three-month grace period. */
 case class EmergencyLoan(
-    override val loanId: String,
-    override val borrowerId: String,
-    override val amount: Double,
-    override val interestRate: Double,
-    override val termMonths: Int,
-    override val repaidAmount: Double,
-    override val disbursedDate: String
-) extends Loan {
+    loanId: String, borrowerId: String, amount: Double, interestRate: Double,
+    termMonths: Int, repaidAmount: Double, disbursedDate: String
+) extends Loan:
+  override def calculateInterest: Double =
+    amount * 0.02 + amount * interestRate * math.max(0, termMonths - 3).toDouble / 12.0
+  override def repaymentSchedule: List[RepaymentScheduleEntry] =
+    InterestCalculator.equalSchedule(totalDue, termMonths)
 
-  /**
-   * Emergency loans charge a flat fee of 2% of the principal if the term is <= 3 months,
-   * otherwise they charge a 2% fee plus simple interest.
-   */
-  override def calculateTotalInterest: Double = {
-    val baseFee = amount * 0.02
-    if (termMonths <= 3) {
-      baseFee
-    } else {
-      baseFee + (amount * interestRate * ((termMonths - 3).toDouble / 12.0))
-    }
-  }
+/** Supplies pure calculations shared by loan products and UI summaries. */
+object InterestCalculator:
+  def equalSchedule(totalAmount: Double, months: Int): List[RepaymentScheduleEntry] =
+    Option.when(months > 0)((1 to months).toList.map(monthNumber => RepaymentScheduleEntry(monthNumber, totalAmount / months)))
+      .getOrElse(List.empty)
+  def currency(amount: Double): String = f"RM$amount%.2f"
 
-  /**
-   * Generates a monthly repayment schedule splitting the principal and interest.
-   */
-  override def repaymentSchedule: List[RepaymentScheduleEntry] = {
-    val totalInterest = calculateTotalInterest
-    val totalRepayment = amount + totalInterest
-    val monthlyPayment = totalRepayment / termMonths.toDouble
-    (1 to termMonths).toList.map { monthNumber =>
-      RepaymentScheduleEntry(monthNumber, monthlyPayment)
-    }
-  }
-}
-
-/**
- * Exception thrown when an invalid loan amount is requested.
- */
+/** Signals a loan amount that is outside the responsible-lending rules. */
 class InvalidLoanAmountException(message: String) extends Exception(message)
 
-/**
- * Exception thrown when a borrower has insufficient funds or does not meet the repayment conditions.
- */
+/** Signals a repayment that is larger than an allowed available balance. */
 class InsufficientFundsException(message: String) extends Exception(message)
 
-/**
- * Generic repository class to manage collection operations for any entity type.
- * Implements complete immutability.
- *
- * @param items The internal list of items managed by this repository.
- * @tparam ItemType The type of items in the repository.
- */
+/** Holds an immutable collection for any domain type. */
+// ai-assisted: #2
+// why: I used AI to check that this generic repository demonstrates parametric polymorphism without mutable collections.
 case class Repository[ItemType](
-    // This private field encapsulates the underlying list of items to prevent direct tampering by external classes and ensure immutability is maintained.
+    // Private so callers cannot mutate the stored collection outside repository operations.
     private val items: List[ItemType] = List.empty
-) {
-
-  /**
-   * Returns all items currently in the repository.
-   */
+):
   def all: List[ItemType] = items
-
-  /**
-   * Adds a new item and returns a new Repository instance containing it.
-   */
   def add(item: ItemType): Repository[ItemType] = Repository(items :+ item)
-
-  /**
-   * Finds an item matching the given predicate.
-   */
   def find(predicate: ItemType => Boolean): Option[ItemType] = items.find(predicate)
-
-  /**
-   * Filters items based on the given predicate.
-   */
-  def filter(predicate: ItemType => Boolean): List[ItemType] = items.filter(predicate)
-
-  /**
-   * Replaces an item with an updated version based on a predicate, and returns a new Repository.
-   */
-  def replace(predicate: ItemType => Boolean, updatedItem: ItemType): Repository[ItemType] = {
-    val updatedItems = items.map { item =>
-      if (predicate(item)) updatedItem else item
-    }
-    Repository(updatedItems)
-  }
-}
+  def replace(predicate: ItemType => Boolean, updated: ItemType): Repository[ItemType] =
+    Repository(items.map(item => if predicate(item) then updated else item))
