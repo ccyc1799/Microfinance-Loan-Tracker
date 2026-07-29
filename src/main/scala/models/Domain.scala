@@ -95,3 +95,13 @@ case class Repository[ItemType](
 object RecordFinder:
   def findById[ItemType <: Identified](items: List[ItemType], targetId: String): Option[ItemType] =
     items.find(item => item.id.equalsIgnoreCase(targetId.trim))
+
+/** Generates the next sequential ID for any repository, given a prefix and an ID extractor. */
+// ai-assisted: #4
+// why: I asked AI to move ID generation out of the UI layer and make it reusable across borrowers and loans.
+object IdGenerator:
+  def next[ItemType](repository: Repository[ItemType], prefix: String, idOf: ItemType => String): String =
+    val largestExistingNumber = repository.all.flatMap { item =>
+      scala.util.Try(idOf(item).stripPrefix(prefix).toInt).toOption
+    }.maxOption.getOrElse(0)
+    f"$prefix${largestExistingNumber + 1}%03d"

@@ -27,7 +27,6 @@ object LightTheme:
 // ai-assisted: #3
 // why: I used AI to simplify the original large UI class into reusable responsive screen-building methods.
 class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loan], initialOfficers: Repository[LoanOfficer]):
-  // UI state stays in reactive properties so domain records remain immutable.
   private val borrowersState = ObjectProperty(initialBorrowers)
   private val loansState = ObjectProperty(initialLoans)
   private val officersState = ObjectProperty(initialOfficers)
@@ -95,26 +94,29 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     new Label { text = InterestCalculator.currency(value); style = "-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #176b53;" }
   ))
 
+  // ai-assisted: #6
+  // why: I asked AI to replace the manual borrower ID text field with an auto-generated, read-only ID preview.
   private def borrowers(): VBox =
     val nameField = field("Full name")
-    val idField = field("Generated borrower ID")
-    idField.text = nextBorrowerId(borrowersState.value)
-    idField.editable = false
     val contactField = field("Contact number")
     val incomeBox = new ComboBox[String]:
       items = ObservableBuffer("Low", "Lower-middle", "Irregular income")
       value = "Low"
       maxWidth = Double.MaxValue
+    val idPreview = new Label { style = LightTheme.subtitle }
+    idPreview.text = s"Next ID: ${IdGenerator.next(borrowersState.value, "B", _.id)}"
     val message = messageLabel()
     val table = borrowerTable()
+
     def submit(): Unit =
-      LoanValidator.borrower(nameField.text.value, idField.text.value, contactField.text.value, incomeBox.value.value) match
+      val newId = IdGenerator.next(borrowersState.value, "B", _.id)
+      LoanValidator.borrower(nameField.text.value, newId, contactField.text.value, incomeBox.value.value) match
         case Left(problem) => showError(message, problem.getMessage)
-        case Right(borrower) if RecordFinder.findById(borrowersState.value.all, borrower.id).nonEmpty => showError(message, "That borrower ID already exists.")
         case Right(borrower) =>
           val updated = borrowersState.value.add(borrower)
           Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-            borrowersState.value = updated; borrowersBuffer.add(borrower); showSuccess(message, "Borrower registered."); nameField.clear(); idField.text = nextBorrowerId(updated); contactField.clear())
+            borrowersState.value = updated; borrowersBuffer.add(borrower); showSuccess(message, s"Borrower $newId registered."); nameField.clear(); contactField.clear(); idPreview.text = s"Next ID: ${IdGenerator.next(updated, "B", _.id)}")
+
     def edit(): Unit = Option(table.selectionModel().getSelectedItem) match
       case None => showError(message, "Select a borrower in the table before editing their profile.")
       case Some(selectedBorrower) => LoanValidator.borrower(nameField.text.value, selectedBorrower.id, contactField.text.value, incomeBox.value.value) match
@@ -123,24 +125,28 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
           val updated = borrowersState.value.replace(_.id == selectedBorrower.id, updatedBorrower)
           Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
             borrowersState.value = updated; borrowersBuffer.update(borrowersBuffer.indexOf(selectedBorrower), updatedBorrower); showSuccess(message, "Borrower profile updated and saved."))
+
     def newProfile(): Unit =
       table.selectionModel().clearSelection()
       nameField.clear()
       contactField.clear()
       incomeBox.value = "Low"
-      idField.text = nextBorrowerId(borrowersState.value)
+      idPreview.text = s"Next ID: ${IdGenerator.next(borrowersState.value, "B", _.id)}"
       message.text = "Ready to register a new borrower."
       message.style = LightTheme.subtitle
+
     val submitButton = new Button { text = "Register borrower"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
     val editButton = new Button { text = "Update selected profile"; style = LightTheme.secondary; maxWidth = Double.MaxValue; onAction = handle { edit() } }
     val newButton = new Button { text = "New borrower"; style = LightTheme.secondary; maxWidth = Double.MaxValue; onAction = handle { newProfile() } }
-    Seq(nameField, idField, contactField).foreach(textField => textField.onAction = handle { submit() })
+    Seq(nameField, contactField).foreach(textField => textField.onAction = handle { submit() })
     table.selectionModel().selectedItem.onChange { (_, _, selectedBorrower) =>
-      Option(selectedBorrower).foreach { borrower => nameField.text = borrower.name; idField.text = borrower.id; contactField.text = borrower.contact; incomeBox.value = borrower.incomeBracket }
+      Option(selectedBorrower).foreach { borrower => nameField.text = borrower.name; contactField.text = borrower.contact; incomeBox.value = borrower.incomeBracket }
     }
-    val form = card(Seq(sectionLabel("Register or edit borrower"), new Label { text = "ID is generated automatically for new borrowers. Select a row to edit its profile."; style = LightTheme.subtitle }, nameField, idField, contactField, incomeBox, submitButton, editButton, newButton, message))
+    val form = card(Seq(sectionLabel("Register or edit borrower"), idPreview, new Label { text = "Select a row in the table to edit its profile."; style = LightTheme.subtitle }, nameField, contactField, incomeBox, submitButton, editButton, newButton, message))
     responsive(form, table).pipe(body => page("Borrower management", body))
 
+  // ai-assisted: #6
+  // why: I asked AI to auto-generate loan IDs the same way as borrower IDs, removing the manual loan ID field.
   private def loans(): VBox =
     val borrowerBox = borrowerSelector()
     val officerBox = officerSelector()
@@ -148,24 +154,28 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
       items = ObservableBuffer("MicroBusiness", "Emergency")
       value = "MicroBusiness"
       maxWidth = Double.MaxValue
-    val idField = field("Loan ID")
+    val idPreview = new Label { style = LightTheme.subtitle }
+    idPreview.text = s"Next loan ID: ${IdGenerator.next(loansState.value, "L", _.loanId)}"
     val amountField = field("Principal amount, e.g. 500")
     val rateField = field("Annual rate, e.g. 0.08")
     val termField = field("Term in months")
     val message = messageLabel()
+
     def submit(): Unit = (Option(borrowerBox.value.value), Option(officerBox.value.value)) match
       case (None, _) => showError(message, "Select a borrower before issuing a loan.")
       case (_, None) => showError(message, "Select the responsible loan officer.")
-      case (Some(borrower), Some(officer)) => LoanValidator.loan(typeBox.value.value, idField.text.value, borrower.id, officer.id, amountField.text.value, rateField.text.value, termField.text.value, LocalDate.now.toString) match
-        case Left(problem) => showError(message, problem.getMessage)
-        case Right(loan) if RecordFinder.findById(loansState.value.all, loan.loanId).nonEmpty => showError(message, "That loan ID already exists.")
-        case Right(loan) =>
-          val updated = loansState.value.add(loan)
-          Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-            loansState.value = updated; loansBuffer.add(loan); showSuccess(message, "Loan issued and saved."); idField.clear(); amountField.clear(); rateField.clear(); termField.clear())
+      case (Some(borrower), Some(officer)) =>
+        val newLoanId = IdGenerator.next(loansState.value, "L", _.loanId)
+        LoanValidator.loan(typeBox.value.value, newLoanId, borrower.id, officer.id, amountField.text.value, rateField.text.value, termField.text.value, LocalDate.now.toString) match
+          case Left(problem) => showError(message, problem.getMessage)
+          case Right(loan) =>
+            val updated = loansState.value.add(loan)
+            Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
+              loansState.value = updated; loansBuffer.add(loan); showSuccess(message, s"Loan $newLoanId issued and saved."); amountField.clear(); rateField.clear(); termField.clear(); idPreview.text = s"Next loan ID: ${IdGenerator.next(updated, "L", _.loanId)}")
+
     val submitButton = new Button { text = "Issue loan"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
-    Seq(idField, amountField, rateField, termField).foreach(textField => textField.onAction = handle { submit() })
-    val form = card(Seq(sectionLabel("Issue a new loan"), new Label { text = "Borrower"; style = LightTheme.subtitle }, borrowerBox, new Label { text = "Responsible loan officer"; style = LightTheme.subtitle }, officerBox, typeBox, idField, amountField, rateField, termField, submitButton, message))
+    Seq(amountField, rateField, termField).foreach(textField => textField.onAction = handle { submit() })
+    val form = card(Seq(sectionLabel("Issue a new loan"), idPreview, new Label { text = "Borrower"; style = LightTheme.subtitle }, borrowerBox, new Label { text = "Responsible loan officer"; style = LightTheme.subtitle }, officerBox, typeBox, amountField, rateField, termField, submitButton, message))
     responsive(form, loanTable(loansBuffer)).pipe(body => page("Loan portfolio", body))
 
   private def repayments(): VBox =
@@ -245,12 +255,6 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
 
   private def officerName(officerId: String): String =
     RecordFinder.findById(officersState.value.all, officerId).map(_.name).getOrElse("Unassigned")
-
-  private def nextBorrowerId(repository: Repository[Borrower]): String =
-    val largestExistingNumber = repository.all.flatMap { borrower =>
-      scala.util.Try(borrower.id.stripPrefix("B").toInt).toOption
-    }.maxOption.getOrElse(0)
-    f"B${largestExistingNumber + 1}%03d"
 
 extension [ItemType](value: ItemType)
   private def pipe[OutputType](transform: ItemType => OutputType): OutputType = transform(value)
