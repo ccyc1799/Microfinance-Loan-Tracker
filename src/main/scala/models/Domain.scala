@@ -1,4 +1,3 @@
-/**main.scala*/
 package models
 
 /** Identifies domain records that can be stored and selected consistently. */
@@ -36,6 +35,7 @@ sealed trait Loan extends Identified, Repayable:
   def loanId: String
   def id: String = loanId
   def borrowerId: String
+  def officerId: String
   def amount: Double
   def interestRate: Double
   def termMonths: Int
@@ -48,7 +48,7 @@ sealed trait Loan extends Identified, Repayable:
 
 /** Charges simple annual interest for income-generating micro-business loans. */
 case class MicroBusinessLoan(
-    loanId: String, borrowerId: String, amount: Double, interestRate: Double,
+    loanId: String, borrowerId: String, officerId: String, amount: Double, interestRate: Double,
     termMonths: Int, repaidAmount: Double, disbursedDate: String
 ) extends Loan:
   override def calculateInterest: Double = amount * interestRate * termMonths.toDouble / 12.0
@@ -57,7 +57,7 @@ case class MicroBusinessLoan(
 
 /** Charges a small emergency fee plus interest only after its three-month grace period. */
 case class EmergencyLoan(
-    loanId: String, borrowerId: String, amount: Double, interestRate: Double,
+    loanId: String, borrowerId: String, officerId: String, amount: Double, interestRate: Double,
     termMonths: Int, repaidAmount: Double, disbursedDate: String
 ) extends Loan:
   override def calculateInterest: Double =
@@ -90,3 +90,8 @@ case class Repository[ItemType](
   def find(predicate: ItemType => Boolean): Option[ItemType] = items.find(predicate)
   def replace(predicate: ItemType => Boolean, updated: ItemType): Repository[ItemType] =
     Repository(items.map(item => if predicate(item) then updated else item))
+
+/** Performs reusable ID lookups across every identifiable domain record. */
+object RecordFinder:
+  def findById[ItemType <: Identified](items: List[ItemType], targetId: String): Option[ItemType] =
+    items.find(item => item.id.equalsIgnoreCase(targetId.trim))

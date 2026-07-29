@@ -1,6 +1,7 @@
 id,name,contact,incomeBracket
-B001,John Doe,+123456789,Low
-B002,Jane Smith,+987654321,Medium
-B003,Bob Johnson,+112233445,Low
+B001,John Doe,0176894521,Low
+B002,Jane Smith,0124587514,Lower-middle
+B003,Bob Johnson,0194520148,Low
 B004,Tan Jia Xin,0172459436,Medium
-c,Ng Chee Kwan,v,Low
+B005,Ng Chee Kwan,0184567812,Irregular income
+B006,May Lee Jen Hai,054871246,Lower-middle

@@ -14,20 +14,23 @@ import util.{LoanValidator, Persistence}
 
 /** Centralises the light visual language shared by the responsive views. */
 object LightTheme:
-  val root = "-fx-background-color: #f7f9fc;"
-  val card = "-fx-background-color: white; -fx-background-radius: 10; -fx-border-color: #dbe4f0; -fx-border-radius: 10;"
-  val primary = "-fx-background-color: #1769aa; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 9 14;"
-  val title = "-fx-text-fill: #17324d; -fx-font-size: 24px; -fx-font-weight: bold;"
-  val subtitle = "-fx-text-fill: #52677d;"
+  val root = "-fx-background-color: #f4f7f2;"
+  val card = "-fx-background-color: #ffffff; -fx-background-radius: 12; -fx-border-color: #d7e2d2; -fx-border-radius: 12; -fx-effect: dropshadow(gaussian, #18392a18, 8, 0.12, 0, 2);"
+  val primary = "-fx-background-color: #176b53; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 9 16;"
+  val secondary = "-fx-background-color: #e9f1ea; -fx-text-fill: #176b53; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 9 16;"
+  val title = "-fx-text-fill: #173b2c; -fx-font-size: 25px; -fx-font-weight: bold;"
+  val subtitle = "-fx-text-fill: #587064;"
+  val table = "-fx-background-color: white; -fx-border-color: #d7e2d2; -fx-border-radius: 8; -fx-table-cell-border-color: #e6ede4;"
 
 /** Builds the four responsive screens and coordinates UI state with persistence. */
 @scala.annotation.nowarn("cat=deprecation")
 // ai-assisted: #3
 // why: I used AI to simplify the original large UI class into reusable responsive screen-building methods.
-class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loan]):
+class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loan], initialOfficers: Repository[LoanOfficer]):
   // UI state stays in reactive properties so domain records remain immutable.
   private val borrowersState = ObjectProperty(initialBorrowers)
   private val loansState = ObjectProperty(initialLoans)
+  private val officersState = ObjectProperty(initialOfficers)
   val borrowersBuffer: ObservableBuffer[Borrower] = ObservableBuffer.from(initialBorrowers.all)
   val loansBuffer: ObservableBuffer[Loan] = ObservableBuffer.from(initialLoans.all)
   private val content = new StackPane { padding = Insets(16); style = LightTheme.root }
@@ -42,9 +45,9 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
   private def navigation(): HBox = new HBox:
     spacing = 8
     padding = Insets(12)
-    style = "-fx-background-color: white; -fx-border-color: transparent transparent #dbe4f0 transparent;"
+    style = "-fx-background-color: #ffffff; -fx-border-color: transparent transparent #d7e2d2 transparent;"
     children = Seq(
-      new Label { text = "Microfinance Loan Tracker"; style = "-fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: #17324d;" },
+      new Label { text = "Microfinance Loan Tracker"; style = "-fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: #173b2c;" },
       spacer(), navButton("Dashboard", showDashboard()), navButton("Borrowers", showBorrowers()),
       navButton("Loans", showLoans()), navButton("Repayments", showRepayments())
     )
@@ -83,40 +86,64 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val riskTable = loanTable(riskRows)
     val body = new VBox:
       spacing = 12
-      children = Seq(metrics, card(Seq(new Label { text = "Overdue / at-risk loans"; style = "-fx-font-size: 16px; -fx-font-weight: bold;" }, riskTable)))
+      children = Seq(metrics, card(Seq(new Label { text = "Officer-managed overdue / at-risk loans"; style = "-fx-font-size: 16px; -fx-font-weight: bold;" }, new Label { text = s"${officersState.value.all.size} loan officers available for follow-up"; style = LightTheme.subtitle }, riskTable)))
       VBox.setVgrow(riskTable, Priority.Always)
     page("Community lending overview", body)
 
   private def metric(label: String, value: Double): VBox = card(Seq(
     new Label { text = label; style = LightTheme.subtitle },
-    new Label { text = InterestCalculator.currency(value); style = "-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #1769aa;" }
+    new Label { text = InterestCalculator.currency(value); style = "-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #176b53;" }
   ))
 
   private def borrowers(): VBox =
     val nameField = field("Full name")
-    val idField = field("Unique borrower ID")
+    val idField = field("Generated borrower ID")
+    idField.text = nextBorrowerId(borrowersState.value)
+    idField.editable = false
     val contactField = field("Contact number")
     val incomeBox = new ComboBox[String]:
       items = ObservableBuffer("Low", "Lower-middle", "Irregular income")
       value = "Low"
       maxWidth = Double.MaxValue
     val message = messageLabel()
+    val table = borrowerTable()
     def submit(): Unit =
       LoanValidator.borrower(nameField.text.value, idField.text.value, contactField.text.value, incomeBox.value.value) match
         case Left(problem) => showError(message, problem.getMessage)
-        case Right(borrower) if borrowersState.value.find(_.id.equalsIgnoreCase(borrower.id)).nonEmpty => showError(message, "That borrower ID already exists.")
+        case Right(borrower) if RecordFinder.findById(borrowersState.value.all, borrower.id).nonEmpty => showError(message, "That borrower ID already exists.")
         case Right(borrower) =>
           val updated = borrowersState.value.add(borrower)
           Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-            borrowersState.value = updated; borrowersBuffer.add(borrower); showSuccess(message, "Borrower registered."); nameField.clear(); idField.clear(); contactField.clear())
+            borrowersState.value = updated; borrowersBuffer.add(borrower); showSuccess(message, "Borrower registered."); nameField.clear(); idField.text = nextBorrowerId(updated); contactField.clear())
+    def edit(): Unit = Option(table.selectionModel().getSelectedItem) match
+      case None => showError(message, "Select a borrower in the table before editing their profile.")
+      case Some(selectedBorrower) => LoanValidator.borrower(nameField.text.value, selectedBorrower.id, contactField.text.value, incomeBox.value.value) match
+        case Left(problem) => showError(message, problem.getMessage)
+        case Right(updatedBorrower) =>
+          val updated = borrowersState.value.replace(_.id == selectedBorrower.id, updatedBorrower)
+          Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
+            borrowersState.value = updated; borrowersBuffer.update(borrowersBuffer.indexOf(selectedBorrower), updatedBorrower); showSuccess(message, "Borrower profile updated and saved."))
+    def newProfile(): Unit =
+      table.selectionModel().clearSelection()
+      nameField.clear()
+      contactField.clear()
+      incomeBox.value = "Low"
+      idField.text = nextBorrowerId(borrowersState.value)
+      message.text = "Ready to register a new borrower."
+      message.style = LightTheme.subtitle
     val submitButton = new Button { text = "Register borrower"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
+    val editButton = new Button { text = "Update selected profile"; style = LightTheme.secondary; maxWidth = Double.MaxValue; onAction = handle { edit() } }
+    val newButton = new Button { text = "New borrower"; style = LightTheme.secondary; maxWidth = Double.MaxValue; onAction = handle { newProfile() } }
     Seq(nameField, idField, contactField).foreach(textField => textField.onAction = handle { submit() })
-    val form = card(Seq(sectionLabel("Register borrower"), nameField, idField, contactField, incomeBox, submitButton, message))
-    val table = borrowerTable()
+    table.selectionModel().selectedItem.onChange { (_, _, selectedBorrower) =>
+      Option(selectedBorrower).foreach { borrower => nameField.text = borrower.name; idField.text = borrower.id; contactField.text = borrower.contact; incomeBox.value = borrower.incomeBracket }
+    }
+    val form = card(Seq(sectionLabel("Register or edit borrower"), new Label { text = "ID is generated automatically for new borrowers. Select a row to edit its profile."; style = LightTheme.subtitle }, nameField, idField, contactField, incomeBox, submitButton, editButton, newButton, message))
     responsive(form, table).pipe(body => page("Borrower management", body))
 
   private def loans(): VBox =
     val borrowerBox = borrowerSelector()
+    val officerBox = officerSelector()
     val typeBox = new ComboBox[String]:
       items = ObservableBuffer("MicroBusiness", "Emergency")
       value = "MicroBusiness"
@@ -126,18 +153,19 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val rateField = field("Annual rate, e.g. 0.08")
     val termField = field("Term in months")
     val message = messageLabel()
-    def submit(): Unit = Option(borrowerBox.value.value) match
-      case None => showError(message, "Select a borrower before issuing a loan.")
-      case Some(borrower) => LoanValidator.loan(typeBox.value.value, idField.text.value, borrower.id, amountField.text.value, rateField.text.value, termField.text.value, LocalDate.now.toString) match
+    def submit(): Unit = (Option(borrowerBox.value.value), Option(officerBox.value.value)) match
+      case (None, _) => showError(message, "Select a borrower before issuing a loan.")
+      case (_, None) => showError(message, "Select the responsible loan officer.")
+      case (Some(borrower), Some(officer)) => LoanValidator.loan(typeBox.value.value, idField.text.value, borrower.id, officer.id, amountField.text.value, rateField.text.value, termField.text.value, LocalDate.now.toString) match
         case Left(problem) => showError(message, problem.getMessage)
-        case Right(loan) if loansState.value.find(_.loanId.equalsIgnoreCase(loan.loanId)).nonEmpty => showError(message, "That loan ID already exists.")
+        case Right(loan) if RecordFinder.findById(loansState.value.all, loan.loanId).nonEmpty => showError(message, "That loan ID already exists.")
         case Right(loan) =>
           val updated = loansState.value.add(loan)
           Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
             loansState.value = updated; loansBuffer.add(loan); showSuccess(message, "Loan issued and saved."); idField.clear(); amountField.clear(); rateField.clear(); termField.clear())
     val submitButton = new Button { text = "Issue loan"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
     Seq(idField, amountField, rateField, termField).foreach(textField => textField.onAction = handle { submit() })
-    val form = card(Seq(sectionLabel("Issue a new loan"), borrowerBox, typeBox, idField, amountField, rateField, termField, submitButton, message))
+    val form = card(Seq(sectionLabel("Issue a new loan"), new Label { text = "Borrower"; style = LightTheme.subtitle }, borrowerBox, new Label { text = "Responsible loan officer"; style = LightTheme.subtitle }, officerBox, typeBox, idField, amountField, rateField, termField, submitButton, message))
     responsive(form, loanTable(loansBuffer)).pipe(body => page("Loan portfolio", body))
 
   private def repayments(): VBox =
@@ -184,6 +212,8 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
 
   private def borrowerSelector(): ComboBox[Borrower] = selector(borrowersBuffer, borrower => s"${borrower.name} (${borrower.id})")
   private def loanSelector(): ComboBox[Loan] = selector(loansBuffer, loan => s"${loan.loanId} - ${InterestCalculator.currency(loan.remainingBalance)} remaining")
+  private def officerSelector(): ComboBox[LoanOfficer] =
+    selector(ObservableBuffer.from(officersState.value.all), officer => s"${officer.name} (${officer.serviceArea})")
   private def selector[ItemType >: Null](choices: ObservableBuffer[ItemType], label: ItemType => String): ComboBox[ItemType] = new ComboBox[ItemType]:
     this.items = choices; maxWidth = Double.MaxValue
     converter = new StringConverter[ItemType]:
@@ -191,17 +221,17 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
       override def fromString(value: String): ItemType = choices.find(item => label(item) == value).orNull
 
   private def borrowerTable(): TableView[Borrower] =
-    val table = new TableView[Borrower] { items = borrowersBuffer; columnResizePolicy = TableView.ConstrainedResizePolicy }
+    val table = new TableView[Borrower] { items = borrowersBuffer; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
     table.columns ++= Seq(column[Borrower]("ID", borrower => borrower.id), column[Borrower]("Name", borrower => borrower.name), column[Borrower]("Contact", borrower => borrower.contact), column[Borrower]("Income", borrower => borrower.incomeBracket))
     table
 
   private def loanTable(rows: ObservableBuffer[Loan]): TableView[Loan] =
-    val table = new TableView[Loan] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy }
-    table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower", loan => loan.borrowerId), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)), column[Loan]("Risk", loan => if loan.isAtRisk then "At risk" else "On track"))
+    val table = new TableView[Loan] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
+    table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower", loan => loan.borrowerId), column[Loan]("Officer", loan => officerName(loan.officerId)), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)), column[Loan]("Risk", loan => if loan.isAtRisk then "At risk" else "On track"))
     table
 
   private def scheduleTable(rows: ObservableBuffer[RepaymentScheduleEntry]): TableView[RepaymentScheduleEntry] =
-    val table = new TableView[RepaymentScheduleEntry] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy }
+    val table = new TableView[RepaymentScheduleEntry] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
     table.columns ++= Seq(column[RepaymentScheduleEntry]("Month", entry => entry.monthNumber.toString), column[RepaymentScheduleEntry]("Amount due", entry => InterestCalculator.currency(entry.amountDue)))
     table
 
@@ -212,6 +242,15 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
   private def updateRepayment(loan: Loan, paid: Double): Loan = loan match
     case business: MicroBusinessLoan => business.copy(repaidAmount = business.repaidAmount + paid)
     case emergency: EmergencyLoan => emergency.copy(repaidAmount = emergency.repaidAmount + paid)
+
+  private def officerName(officerId: String): String =
+    RecordFinder.findById(officersState.value.all, officerId).map(_.name).getOrElse("Unassigned")
+
+  private def nextBorrowerId(repository: Repository[Borrower]): String =
+    val largestExistingNumber = repository.all.flatMap { borrower =>
+      scala.util.Try(borrower.id.stripPrefix("B").toInt).toOption
+    }.maxOption.getOrElse(0)
+    f"B${largestExistingNumber + 1}%03d"
 
 extension [ItemType](value: ItemType)
   private def pipe[OutputType](transform: ItemType => OutputType): OutputType = transform(value)
