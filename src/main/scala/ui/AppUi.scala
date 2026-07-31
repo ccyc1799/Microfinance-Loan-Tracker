@@ -23,6 +23,8 @@ object LightTheme:
   val table = "-fx-background-color: white; -fx-border-color: #d7e2d2; -fx-border-radius: 8; -fx-table-cell-border-color: #e6ede4;"
 
 /** Builds the four responsive screens and coordinates UI state with persistence. */
+// Suppresses deprecation warnings from ScalaFX's `handle { ... }` idiom (deprecated since R19),
+// which the assignment rubric (S2-6) explicitly requires over the Java setOnAction(...) style.
 @scala.annotation.nowarn("cat=deprecation")
 // ai-assisted: #3
 // why: I used AI to simplify the original large UI class into reusable responsive screen-building methods.
@@ -32,6 +34,13 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
   private val officersState = ObjectProperty(initialOfficers)
   val borrowersBuffer: ObservableBuffer[Borrower] = ObservableBuffer.from(initialBorrowers.all)
   val loansBuffer: ObservableBuffer[Loan] = ObservableBuffer.from(initialLoans.all)
+
+  // ai-assisted: #9
+  // why: I asked AI to make the ObservableBuffers derive automatically from their Repository via a listener,
+  // instead of manually updating both in every submit()/edit() method — removes the risk of the two going out of sync.
+  borrowersState.onChange { (_, _, newRepo) => borrowersBuffer.setAll(newRepo.all*) }
+  loansState.onChange { (_, _, newRepo) => loansBuffer.setAll(newRepo.all*) }
+
   private val content = new StackPane { padding = Insets(16); style = LightTheme.root }
 
   val mainLayout: BorderPane = new BorderPane:
@@ -115,7 +124,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
         case Right(borrower) =>
           val updated = borrowersState.value.add(borrower)
           Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-            borrowersState.value = updated; borrowersBuffer.add(borrower); showSuccess(message, s"Borrower $newId registered."); nameField.clear(); contactField.clear(); idPreview.text = s"Next ID: ${IdGenerator.next(updated, "B", _.id)}")
+            borrowersState.value = updated; showSuccess(message, s"Borrower $newId registered."); nameField.clear(); contactField.clear(); idPreview.text = s"Next ID: ${IdGenerator.next(updated, "B", _.id)}")
 
     def edit(): Unit = Option(table.selectionModel().getSelectedItem) match
       case None => showError(message, "Select a borrower in the table before editing their profile.")
@@ -124,7 +133,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
         case Right(updatedBorrower) =>
           val updated = borrowersState.value.replace(_.id == selectedBorrower.id, updatedBorrower)
           Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-            borrowersState.value = updated; borrowersBuffer.update(borrowersBuffer.indexOf(selectedBorrower), updatedBorrower); showSuccess(message, "Borrower profile updated and saved."))
+            borrowersState.value = updated; showSuccess(message, "Borrower profile updated and saved."))
 
     def newProfile(): Unit =
       table.selectionModel().clearSelection()
@@ -171,7 +180,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
           case Right(loan) =>
             val updated = loansState.value.add(loan)
             Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-              loansState.value = updated; loansBuffer.add(loan); showSuccess(message, s"Loan $newLoanId issued and saved."); amountField.clear(); rateField.clear(); termField.clear(); idPreview.text = s"Next loan ID: ${IdGenerator.next(updated, "L", _.loanId)}")
+              loansState.value = updated; showSuccess(message, s"Loan $newLoanId issued and saved."); amountField.clear(); rateField.clear(); termField.clear(); idPreview.text = s"Next loan ID: ${IdGenerator.next(updated, "L", _.loanId)}")
 
     val submitButton = new Button { text = "Issue loan"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
     Seq(amountField, rateField, termField).foreach(textField => textField.onAction = handle { submit() })
@@ -199,7 +208,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
           val updatedLoan = updateRepayment(loan, paid)
           val updated = loansState.value.replace(_.loanId == loan.loanId, updatedLoan)
           Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-            loansState.value = updated; loansBuffer.update(loansBuffer.indexOf(loan), updatedLoan); loanBox.value = updatedLoan; amountField.clear(); showSuccess(message, "Repayment saved; the balance is updated."))
+            loansState.value = updated; loanBox.value = updatedLoan; amountField.clear(); showSuccess(message, "Repayment saved; the balance is updated."))
     val submitButton = new Button { text = "Record repayment"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
     amountField.onAction = handle { submit() }
     val schedule = scheduleTable(scheduleRows)

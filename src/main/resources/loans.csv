@@ -1,6 +1,7 @@
 loanType,loanId,borrowerId,officerId,amount,interestRate,termMonths,repaidAmount,disbursedDate
 MicroBusinessLoan,L001,B001,O001,5000.0,0.08,12,1200.0,2026-01-15
 EmergencyLoan,L002,B002,O002,1000.0,0.05,3,1000.0,2026-03-10
-MicroBusinessLoan,L003,B003,O001,12000.0,0.12,24,620.0,2026-06-01
+MicroBusinessLoan,L003,B003,O001,12000.0,0.12,24,1860.0,2026-06-01
 MicroBusinessLoan,L004,B004,O002,10000.0,0.08,12,0.0,2026-07-25
 EmergencyLoan,L005,B005,O002,2000.0,0.08,24,0.0,2026-07-29
+EmergencyLoan,L006,B006,O001,2000.0,0.08,12,0.0,2026-07-31
