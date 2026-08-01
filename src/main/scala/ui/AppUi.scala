@@ -94,7 +94,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val riskTable = loanTable(riskRows)
     val body = new VBox:
       spacing = 12
-      children = Seq(metrics, card(Seq(new Label { text = "Officer-managed overdue / at-risk loans"; style = "-fx-font-size: 16px; -fx-font-weight: bold;" }, new Label { text = s"${officersState.value.all.size} loan officers available for follow-up"; style = LightTheme.subtitle }, riskTable)))
+      children = Seq(metrics, card(Seq(new Label { text = "Officer-managed overdue / at-risk loans"; style = "-fx-font-size: 16px; -fx-font-weight: bold;" }, new Label { text = "Loans are at risk when their remaining balance exceeds 65% of principal or their interest rate is 15% or higher."; style = LightTheme.subtitle; wrapText = true }, new Label { text = s"${officersState.value.all.size} loan officers available for follow-up"; style = LightTheme.subtitle }, riskTable)))
       VBox.setVgrow(riskTable, Priority.Always)
     page("Community lending overview", body)
 
@@ -121,6 +121,10 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
       val newId = IdGenerator.next(borrowersState.value, "B", _.id)
       LoanValidator.borrower(nameField.text.value, newId, contactField.text.value, incomeBox.value.value) match
         case Left(problem) => showError(message, problem.getMessage)
+        case Right(borrower) if borrowersState.value.all.exists(_.name.trim.equalsIgnoreCase(borrower.name.trim)) =>
+          showError(message, "A borrower with this name already exists.")
+        case Right(borrower) if borrowersState.value.all.exists(existingBorrower => LoanValidator.normaliseContact(existingBorrower.contact) == borrower.contact) =>
+          showError(message, "A borrower with this contact number already exists.")
         case Right(borrower) =>
           val updated = borrowersState.value.add(borrower)
           Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
@@ -169,6 +173,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val rateField = field("Annual rate, e.g. 0.08")
     val termField = field("Term in months")
     val message = messageLabel()
+    val table = loanTable(loansBuffer)
 
     def submit(): Unit = (Option(borrowerBox.value.value), Option(officerBox.value.value)) match
       case (None, _) => showError(message, "Select a borrower before issuing a loan.")
@@ -182,10 +187,40 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
             Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
               loansState.value = updated; showSuccess(message, s"Loan $newLoanId issued and saved."); amountField.clear(); rateField.clear(); termField.clear(); idPreview.text = s"Next loan ID: ${IdGenerator.next(updated, "L", _.loanId)}")
 
+    def edit(): Unit = Option(table.selectionModel().getSelectedItem) match
+      case None => showError(message, "Select a loan in the table before updating it.")
+      case Some(selectedLoan) => (Option(borrowerBox.value.value), Option(officerBox.value.value)) match
+        case (None, _) => showError(message, "Select a borrower before updating the loan.")
+        case (_, None) => showError(message, "Select the responsible loan officer.")
+        case (Some(borrower), Some(officer)) =>
+          LoanValidator.loan(typeBox.value.value, selectedLoan.loanId, borrower.id, officer.id, amountField.text.value, rateField.text.value, termField.text.value, selectedLoan.disbursedDate) match
+            case Left(problem) => showError(message, problem.getMessage)
+            case Right(validatedLoan) =>
+              val updatedLoan = preserveRepayment(validatedLoan, selectedLoan.repaidAmount)
+              val updated = loansState.value.replace(_.loanId == selectedLoan.loanId, updatedLoan)
+              Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
+                loansState.value = updated
+                table.selectionModel().select(updatedLoan)
+                showSuccess(message, s"Loan ${selectedLoan.loanId} updated and saved."))
+
     val submitButton = new Button { text = "Issue loan"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
+    val editButton = new Button { text = "Update selected loan"; style = LightTheme.secondary; maxWidth = Double.MaxValue; onAction = handle { edit() } }
     Seq(amountField, rateField, termField).foreach(textField => textField.onAction = handle { submit() })
-    val form = card(Seq(sectionLabel("Issue a new loan"), idPreview, new Label { text = "Borrower"; style = LightTheme.subtitle }, borrowerBox, new Label { text = "Responsible loan officer"; style = LightTheme.subtitle }, officerBox, typeBox, amountField, rateField, termField, submitButton, message))
-    responsive(form, loanTable(loansBuffer)).pipe(body => page("Loan portfolio", body))
+    table.selectionModel().selectedItem.onChange { (_, _, selectedLoan) =>
+      Option(selectedLoan).foreach { loan =>
+        borrowerBox.value = RecordFinder.findById(borrowersState.value.all, loan.borrowerId).orNull
+        officerBox.value = RecordFinder.findById(officersState.value.all, loan.officerId).orNull
+        typeBox.value = loan match
+          case _: EmergencyLoan => "Emergency"
+          case _: MicroBusinessLoan => "MicroBusiness"
+        idPreview.text = s"Selected loan ID: ${loan.loanId}"
+        amountField.text = loan.amount.toString
+        rateField.text = loan.interestRate.toString
+        termField.text = loan.termMonths.toString
+      }
+    }
+    val form = card(Seq(sectionLabel("Issue or update loan"), idPreview, new Label { text = "Select a loan row to edit it. Issue loan always creates a new ID."; style = LightTheme.subtitle }, new Label { text = "Borrower"; style = LightTheme.subtitle }, borrowerBox, new Label { text = "Responsible loan officer"; style = LightTheme.subtitle }, officerBox, typeBox, amountField, rateField, termField, submitButton, editButton, message))
+    responsive(form, table).pipe(body => page("Loan portfolio", body))
 
   private def repayments(): VBox =
     val loanBox = loanSelector()
@@ -193,12 +228,12 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val message = messageLabel()
     val details = new StringProperty(this, "details", "Select a loan to see its balance and repayment schedule.")
     val scheduleRows = ObservableBuffer[RepaymentScheduleEntry]()
+    def refreshLoanDetails(loan: Loan): Unit =
+      details.value = s"Borrower: ${borrowerName(loan.borrowerId)} (${loan.borrowerId})\nLoan ${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due."
+      scheduleRows.clear()
+      scheduleRows.addAll(remainingSchedule(loan))
     loanBox.value.onChange { (_, _, selectedLoan) =>
-      Option(selectedLoan).foreach { loan =>
-        details.value = s"${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due."
-        scheduleRows.clear()
-        scheduleRows.addAll(loan.repaymentSchedule)
-      }
+      Option(selectedLoan).foreach(refreshLoanDetails)
     }
     def submit(): Unit = Option(loanBox.value.value) match
       case None => showError(message, "Select a loan before recording a repayment.")
@@ -208,7 +243,11 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
           val updatedLoan = updateRepayment(loan, paid)
           val updated = loansState.value.replace(_.loanId == loan.loanId, updatedLoan)
           Persistence.saveLoans(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
-            loansState.value = updated; loanBox.value = updatedLoan; amountField.clear(); showSuccess(message, "Repayment saved; the balance is updated."))
+            loansState.value = updated
+            loanBox.value = updatedLoan
+            refreshLoanDetails(updatedLoan)
+            amountField.clear()
+            showSuccess(message, "Repayment saved; the balance and schedule are updated."))
     val submitButton = new Button { text = "Record repayment"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
     amountField.onAction = handle { submit() }
     val schedule = scheduleTable(scheduleRows)
@@ -246,12 +285,12 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
 
   private def loanTable(rows: ObservableBuffer[Loan]): TableView[Loan] =
     val table = new TableView[Loan] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
-    table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower", loan => loan.borrowerId), column[Loan]("Officer", loan => officerName(loan.officerId)), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)), column[Loan]("Risk", loan => if loan.isAtRisk then "At risk" else "On track"))
+    table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower ID", loan => loan.borrowerId), column[Loan]("Borrower name", loan => borrowerName(loan.borrowerId)), column[Loan]("Officer", loan => officerName(loan.officerId)), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)))
     table
 
   private def scheduleTable(rows: ObservableBuffer[RepaymentScheduleEntry]): TableView[RepaymentScheduleEntry] =
     val table = new TableView[RepaymentScheduleEntry] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
-    table.columns ++= Seq(column[RepaymentScheduleEntry]("Month", entry => entry.monthNumber.toString), column[RepaymentScheduleEntry]("Amount due", entry => InterestCalculator.currency(entry.amountDue)))
+    table.columns ++= Seq(column[RepaymentScheduleEntry]("Month", entry => entry.monthNumber.toString), column[RepaymentScheduleEntry]("Amount remaining", entry => InterestCalculator.currency(entry.amountDue)))
     table
 
   private def column[ItemType](heading: String, extract: ItemType => String): TableColumn[ItemType, String] = new TableColumn[ItemType, String]:
@@ -262,8 +301,23 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     case business: MicroBusinessLoan => business.copy(repaidAmount = business.repaidAmount + paid)
     case emergency: EmergencyLoan => emergency.copy(repaidAmount = emergency.repaidAmount + paid)
 
+  private def preserveRepayment(loan: Loan, repaidAmount: Double): Loan = loan match
+    case business: MicroBusinessLoan => business.copy(repaidAmount = repaidAmount)
+    case emergency: EmergencyLoan => emergency.copy(repaidAmount = repaidAmount)
+
   private def officerName(officerId: String): String =
     RecordFinder.findById(officersState.value.all, officerId).map(_.name).getOrElse("Unassigned")
+
+  private def borrowerName(borrowerId: String): String =
+    RecordFinder.findById(borrowersState.value.all, borrowerId).map(_.name).getOrElse("Unknown borrower")
+
+  private def remainingSchedule(loan: Loan): List[RepaymentScheduleEntry] =
+    loan.repaymentSchedule.foldLeft((loan.repaidAmount, List.empty[RepaymentScheduleEntry])) {
+      case ((repaymentCredit, schedule), entry) =>
+        val amountRemaining = math.max(0.0, entry.amountDue - repaymentCredit)
+        val nextCredit = math.max(0.0, repaymentCredit - entry.amountDue)
+        (nextCredit, schedule :+ entry.copy(amountDue = amountRemaining))
+    }._2
 
 extension [ItemType](value: ItemType)
   private def pipe[OutputType](transform: ItemType => OutputType): OutputType = transform(value)

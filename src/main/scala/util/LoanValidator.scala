@@ -13,12 +13,15 @@ object LoanValidator:
   private def decimal(value: String, label: String): Either[Throwable, Double] =
     Try(value.trim.toDouble).toEither.left.map(_ => IllegalArgumentException(s"$label must be a number."))
 
+  /** Converts display formatting into one canonical phone value for validation and duplicate checks. */
+  def normaliseContact(contact: String): String = contact.filter(_.isDigit)
+
   // ai-assisted: #5
   // why: I asked AI to remove manual ID format validation since IDs are now auto-generated, never user-typed.
   def borrower(name: String, id: String, contact: String, income: String): Either[Throwable, Borrower] =
     for
       validName <- nonBlank(name, "Name")
-      validContact <- nonBlank(contact, "Contact")
+      validContact <- nonBlank(normaliseContact(contact), "Contact")
       validIncome <- nonBlank(income, "Income bracket")
       formatContact <- Either.cond(validContact.matches("^(01[0-9]{8,9}|0[3-9][0-9]{7,8})$"), validContact, IllegalArgumentException("Invalid phone number format. Example: 0123456789."))
     yield Borrower(id, validName, formatContact, validIncome)
