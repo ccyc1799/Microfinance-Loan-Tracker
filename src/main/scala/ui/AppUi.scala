@@ -317,7 +317,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
         val amountRemaining = math.max(0.0, entry.amountDue - repaymentCredit)
         val nextCredit = math.max(0.0, repaymentCredit - entry.amountDue)
         (nextCredit, schedule :+ entry.copy(amountDue = amountRemaining))
-    }._2
+    }._2.filter(_.amountDue > 0.01)
 
 extension [ItemType](value: ItemType)
   private def pipe[OutputType](transform: ItemType => OutputType): OutputType = transform(value)
