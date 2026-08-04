@@ -244,7 +244,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
       style = LightTheme.subtitle
     }
     def refreshLoanDetails(loan: Loan): Unit =
-      details.value = s"Borrower: ${borrowerName(loan.borrowerId)} (${loan.borrowerId})\nLoan ${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due."
+      details.value = s"Borrower: ${borrowerName(loan.borrowerId)} (${loan.borrowerId})\nLoan ${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due.\n📅 Disbursed: ${loan.disbursedDate}"
       scheduleRows.clear()
       scheduleRows.addAll(remainingSchedule(loan))
 
@@ -319,7 +319,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
 
   private def loanTable(rows: ObservableBuffer[Loan]): TableView[Loan] =
     val table = new TableView[Loan] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
-    table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower ID", loan => loan.borrowerId), column[Loan]("Borrower name", loan => borrowerName(loan.borrowerId)), column[Loan]("Officer", loan => officerName(loan.officerId)), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)))
+    table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower ID", loan => loan.borrowerId), column[Loan]("Borrower name", loan => borrowerName(loan.borrowerId)), column[Loan]("Officer", loan => officerName(loan.officerId)), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)),column[Loan]("Disbursed", loan => loan.disbursedDate))
     table
 
   private def scheduleTable(rows: ObservableBuffer[RepaymentScheduleEntry]): TableView[RepaymentScheduleEntry] =
