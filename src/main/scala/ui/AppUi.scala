@@ -21,6 +21,10 @@ object LightTheme:
   val title = "-fx-text-fill: #173b2c; -fx-font-size: 25px; -fx-font-weight: bold;"
   val subtitle = "-fx-text-fill: #587064;"
   val table = "-fx-background-color: white; -fx-border-color: #d7e2d2; -fx-border-radius: 8; -fx-table-cell-border-color: #e6ede4;"
+  val progressLow = "-fx-accent: #e53935; -fx-background-radius: 8;" // Red: 0-30%
+  val progressMedium = "-fx-accent: #fb8c00; -fx-background-radius: 8;" // Orange: 30-70%
+  val progressHigh = "-fx-accent: #43a047; -fx-background-radius: 8;" // Green: 70-100%
+  val progressComplete = "-fx-accent: #2e7d32; -fx-background-radius: 8;" // Dark Green: 100%
 
 /** Builds the four responsive screens and coordinates UI state with persistence. */
 // Suppresses deprecation warnings from ScalaFX's `handle { ... }` idiom (deprecated since R19),
@@ -222,16 +226,46 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val form = card(Seq(sectionLabel("Issue or update loan"), idPreview, new Label { text = "Select a loan row to edit it. Issue loan always creates a new ID."; style = LightTheme.subtitle }, new Label { text = "Borrower"; style = LightTheme.subtitle }, borrowerBox, new Label { text = "Responsible loan officer"; style = LightTheme.subtitle }, officerBox, typeBox, amountField, rateField, termField, submitButton, editButton, message))
     responsive(form, table).pipe(body => page("Loan portfolio", body))
 
+//ai-assisted: #10
+//why: add progress bar
   private def repayments(): VBox =
     val loanBox = loanSelector()
     val amountField = field("Repayment amount")
     val message = messageLabel()
     val details = new StringProperty(this, "details", "Select a loan to see its balance and repayment schedule.")
     val scheduleRows = ObservableBuffer[RepaymentScheduleEntry]()
+    val progressBar = new ProgressBar {
+      maxWidth = Double.MaxValue
+      style = LightTheme.progressHigh // Default green
+      progress = 0.0
+    }
+    val progressLabel = new Label {
+      text = "Select a loan to see progress"
+      style = LightTheme.subtitle
+    }
     def refreshLoanDetails(loan: Loan): Unit =
       details.value = s"Borrower: ${borrowerName(loan.borrowerId)} (${loan.borrowerId})\nLoan ${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due."
       scheduleRows.clear()
       scheduleRows.addAll(remainingSchedule(loan))
+
+      val progress = if (loan.totalDue > 0) loan.repaidAmount / loan.totalDue else 0.0
+      val percent = progress * 100
+
+      progressBar.progress = progress
+
+      // Apply color based on percentage
+      if (percent < 30.0) {
+        progressBar.style = LightTheme.progressLow // Red
+      } else if (percent < 70.0) {
+        progressBar.style = LightTheme.progressMedium // Orange
+      } else if (percent < 100.0) {
+        progressBar.style = LightTheme.progressHigh // Green
+      } else {
+        progressBar.style = LightTheme.progressComplete // Dark Green (fully paid)
+      }
+
+      progressLabel.text = f"${percent}%.1f%% repaid"
+
     loanBox.value.onChange { (_, _, selectedLoan) =>
       Option(selectedLoan).foreach(refreshLoanDetails)
     }
@@ -251,7 +285,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val submitButton = new Button { text = "Record repayment"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
     amountField.onAction = handle { submit() }
     val schedule = scheduleTable(scheduleRows)
-    val form = card(Seq(sectionLabel("Record repayment"), loanBox, amountField, submitButton, message))
+    val form = card(Seq(sectionLabel("Record repayment"), loanBox, progressLabel, progressBar, amountField, submitButton, message))
     val detailCard = card(Seq(sectionLabel("Repayment schedule"), new Label { text <== details; wrapText = true }, schedule))
     VBox.setVgrow(schedule, Priority.Always)
     responsive(form, detailCard).pipe(body => page("Repayments and schedules", body))
