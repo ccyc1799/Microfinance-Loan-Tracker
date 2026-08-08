@@ -1,4 +1,9 @@
+//Domain.scala
 package models
+
+// ai-assisted: #1
+// why: I used AI to generate initial Scala 3/ScalaFX domain model from my full spec, including a sealed Loan trait with concrete subclasses that override calculateInterest.
+//sealed trait Loan extends Identified, Repayable:
 
 /** Identifies domain records that can be stored and selected consistently. */
 trait Identified:
@@ -29,8 +34,7 @@ case class LoanOfficer(id: String, name: String, contact: String, serviceArea: S
 case class RepaymentScheduleEntry(monthNumber: Int, amountDue: Double)
 
 /** Defines the common contract for all loan products. */
-// ai-assisted: #1
-// why: I used AI to compare a sealed loan hierarchy with a single conditional class, then kept the subclass design.
+
 sealed trait Loan extends Identified, Repayable:
   def loanId: String
   def id: String = loanId
@@ -79,8 +83,8 @@ class InvalidLoanAmountException(message: String) extends Exception(message)
 class InsufficientFundsException(message: String) extends Exception(message)
 
 /** Holds an immutable collection for any domain type. */
-// ai-assisted: #2
-// why: I used AI to check that this generic repository demonstrates parametric polymorphism without mutable collections.
+// ai-assisted: #1
+// why: My initial prompt to AI also required a generic class for parametric polymorphism
 case class Repository[ItemType](
     // Private so callers cannot mutate the stored collection outside repository operations.
     private val items: List[ItemType] = List.empty
@@ -97,7 +101,7 @@ object RecordFinder:
     items.find(item => item.id.equalsIgnoreCase(targetId.trim))
 
 /** Generates the next sequential ID for any repository, given a prefix and an ID extractor. */
-// ai-assisted: #4
+// ai-assisted: #3
 // why: I asked AI to move ID generation out of the UI layer and make it reusable across borrowers and loans.
 object IdGenerator:
   def next[ItemType](repository: Repository[ItemType], prefix: String, idOf: ItemType => String): String =

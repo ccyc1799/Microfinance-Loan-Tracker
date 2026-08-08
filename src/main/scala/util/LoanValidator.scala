@@ -13,10 +13,12 @@ object LoanValidator:
   private def decimal(value: String, label: String): Either[Throwable, Double] =
     Try(value.trim.toDouble).toEither.left.map(_ => IllegalArgumentException(s"$label must be a number."))
 
+  // ai-assisted: #7
+  // why: I asked AI to generate contact validation.
   /** Converts display formatting into one canonical phone value for validation and duplicate checks. */
   def normaliseContact(contact: String): String = contact.filter(_.isDigit)
 
-  // ai-assisted: #5
+  // ai-assisted: #3
   // why: I asked AI to remove manual ID format validation since IDs are now auto-generated, never user-typed.
   def borrower(name: String, id: String, contact: String, income: String): Either[Throwable, Borrower] =
     for

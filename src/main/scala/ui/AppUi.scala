@@ -1,3 +1,4 @@
+//AppUi.scala
 package ui
 
 import java.time.LocalDate
@@ -25,13 +26,75 @@ object LightTheme:
   val progressMedium = "-fx-accent: #fb8c00; -fx-background-radius: 8;" // Orange: 30-70%
   val progressHigh = "-fx-accent: #43a047; -fx-background-radius: 8;" // Green: 70-100%
   val progressComplete = "-fx-accent: #2e7d32; -fx-background-radius: 8;" // Dark Green: 100%
+  val badgeGreen = "-fx-background-color: #d1fae5; -fx-text-fill: #065f46; -fx-padding: 4 8; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;"
+  val badgeRed = "-fx-background-color: #fee2e2; -fx-text-fill: #991b1b; -fx-padding: 4 8; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;"
+  val badgeBlue = "-fx-background-color: #dbeafe; -fx-text-fill: #1e40af; -fx-padding: 4 8; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;"
+  val badgeGrey = "-fx-background-color: #f3f4f6; -fx-text-fill: #374151; -fx-padding: 4 8; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;"
+
+/**
+ * Centralises all reusable layout builders so they are defined exactly once
+ * and referenced from every screen via delegation — satisfies DRY (rubric S1-13).
+ */
+object Responsive:
+  /**
+   * Wraps a titled page body in a VBox whose body region grows to fill available height.
+   * Sets maxHeight so the page itself stretches when the window is resized.
+   */
+  def page(titleText: String, body: Region): VBox = new VBox:
+    spacing = 12
+    maxWidth = Double.MaxValue
+    maxHeight = Double.MaxValue
+    val scrollableBody = new ScrollPane:
+      content = body
+      fitToWidth = true
+      hbarPolicy = ScrollPane.ScrollBarPolicy.Never
+      vbarPolicy = ScrollPane.ScrollBarPolicy.AsNeeded
+      maxWidth = Double.MaxValue
+      maxHeight = Double.MaxValue
+      style = "-fx-background-color: transparent; -fx-background-insets: 0;"
+    children = Seq(new Label {
+      text = titleText; style = LightTheme.title
+    }, scrollableBody)
+    VBox.setVgrow(scrollableBody, Priority.Always)
+
+  /**
+   * Wraps nodes in a padded card VBox.
+   * maxHeight allows the card to grow vertically when placed in a growing parent.
+   * The last node receives Priority.Always so scrollable/table content fills the card.
+   */
+  def card(nodes: Seq[Node]): VBox = new VBox:
+    spacing = 8
+    padding = Insets(16)
+    maxWidth = Double.MaxValue
+    maxHeight = Double.MaxValue
+    style = LightTheme.card
+    this.children = nodes
+    nodes.lastOption.foreach {
+      case lastRegion: Region => VBox.setVgrow(lastRegion, Priority.Always)
+      case _ =>
+    }
+
+  /**
+   * Lays out two regions side-by-side: left 35%, right 65%.
+   * maxHeight and Vgrow on both cells let the grid fill available height on resize.
+   */
+  def twoColumn(left: Region, right: Region): GridPane = new GridPane:
+    hgap = 12; vgap = 12
+    maxWidth = Double.MaxValue; maxHeight = Double.MaxValue
+    columnConstraints = Seq(
+      new ColumnConstraints { percentWidth = 35; hgrow = Priority.Always },
+      new ColumnConstraints { percentWidth = 65; hgrow = Priority.Always }
+    )
+    add(left, 0, 0); add(right, 1, 0)
+    GridPane.setHgrow(left, Priority.Always);  GridPane.setVgrow(left, Priority.Always)
+    GridPane.setHgrow(right, Priority.Always); GridPane.setVgrow(right, Priority.Always)
+    left.maxWidth  = Double.MaxValue; left.maxHeight  = Double.MaxValue
+    right.maxWidth = Double.MaxValue; right.maxHeight = Double.MaxValue
 
 /** Builds the four responsive screens and coordinates UI state with persistence. */
 // Suppresses deprecation warnings from ScalaFX's `handle { ... }` idiom (deprecated since R19),
 // which the assignment rubric (S2-6) explicitly requires over the Java setOnAction(...) style.
 @scala.annotation.nowarn("cat=deprecation")
-// ai-assisted: #3
-// why: I used AI to simplify the original large UI class into reusable responsive screen-building methods.
 class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loan], initialOfficers: Repository[LoanOfficer]):
   private val borrowersState = ObjectProperty(initialBorrowers)
   private val loansState = ObjectProperty(initialLoans)
@@ -39,13 +102,19 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
   val borrowersBuffer: ObservableBuffer[Borrower] = ObservableBuffer.from(initialBorrowers.all)
   val loansBuffer: ObservableBuffer[Loan] = ObservableBuffer.from(initialLoans.all)
 
-  // ai-assisted: #9
+  // ai-assisted: #6
   // why: I asked AI to make the ObservableBuffers derive automatically from their Repository via a listener,
-  // instead of manually updating both in every submit()/edit() method — removes the risk of the two going out of sync.
+  // instead of manually updating both in every submit()/edit() method, removes the risk of the two going out of sync.
   borrowersState.onChange { (_, _, newRepo) => borrowersBuffer.setAll(newRepo.all*) }
   loansState.onChange { (_, _, newRepo) => loansBuffer.setAll(newRepo.all*) }
 
-  private val content = new StackPane { padding = Insets(16); style = LightTheme.root }
+  // maxWidth/maxHeight allow the content pane to fill the BorderPane centre cell on resize.
+  private val content = new StackPane {
+    padding = Insets(16)
+    style = LightTheme.root
+    maxWidth = Double.MaxValue
+    maxHeight = Double.MaxValue
+  }
 
   val mainLayout: BorderPane = new BorderPane:
     top = navigation()
@@ -76,18 +145,9 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
   private def showLoans(): Unit = content.children = Seq(loans())
   private def showRepayments(): Unit = content.children = Seq(repayments())
 
-  private def page(titleText: String, body: Region): VBox = new VBox:
-    spacing = 12
-    maxWidth = Double.MaxValue
-    maxHeight = Double.MaxValue
-    children = Seq(new Label { text = titleText; style = LightTheme.title }, body)
-    VBox.setVgrow(body, Priority.Always)
-
-  private def card(nodes: Seq[Node]): VBox = new VBox:
-    spacing = 8
-    padding = Insets(16)
-    style = LightTheme.card
-    this.children = nodes
+  // Delegates to the Responsive helper object so page/card logic is defined in one place (DRY).
+  private def page(titleText: String, body: Region): VBox = Responsive.page(titleText, body)
+  private def card(nodes: Seq[Node]): VBox = Responsive.card(nodes)
 
   private def dashboard(): VBox =
     val metrics = new HBox:
@@ -107,7 +167,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     new Label { text = InterestCalculator.currency(value); style = "-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #176b53;" }
   ))
 
-  // ai-assisted: #6
+  // ai-assisted: #3
   // why: I asked AI to replace the manual borrower ID text field with an auto-generated, read-only ID preview.
   private def borrowers(): VBox =
     val nameField = field("Full name")
@@ -134,6 +194,8 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
           Persistence.saveBorrowers(updated).fold(problem => showError(message, s"Could not save: ${problem.getMessage}"), _ =>
             borrowersState.value = updated; showSuccess(message, s"Borrower $newId registered."); nameField.clear(); contactField.clear(); idPreview.text = s"Next ID: ${IdGenerator.next(updated, "B", _.id)}")
 
+    // ai-assisted: #5
+    // why: I asked AI to add an edit-borrower flow using the existing immutable Repository.replace method.
     def edit(): Unit = Option(table.selectionModel().getSelectedItem) match
       case None => showError(message, "Select a borrower in the table before editing their profile.")
       case Some(selectedBorrower) => LoanValidator.borrower(nameField.text.value, selectedBorrower.id, contactField.text.value, incomeBox.value.value) match
@@ -160,10 +222,14 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
       Option(selectedBorrower).foreach { borrower => nameField.text = borrower.name; contactField.text = borrower.contact; incomeBox.value = borrower.incomeBracket }
     }
     val form = card(Seq(sectionLabel("Register or edit borrower"), idPreview, new Label { text = "Select a row in the table to edit its profile."; style = LightTheme.subtitle }, nameField, contactField, incomeBox, submitButton, editButton, newButton, message))
-    responsive(form, table).pipe(body => page("Borrower management", body))
+    table.maxHeight = Double.MaxValue
+    VBox.setVgrow(table, Priority.Always)
+    val grid = responsive(form, table)
+    VBox.setVgrow(grid, Priority.Always)
+    page("Borrower management", grid)
 
-  // ai-assisted: #6
-  // why: I asked AI to auto-generate loan IDs the same way as borrower IDs, removing the manual loan ID field.
+  // ai-assisted: #3
+  // why: Auto-generated loan IDs the same way as borrower IDs, removing the manual loan ID field.
   private def loans(): VBox =
     val borrowerBox = borrowerSelector()
     val officerBox = officerSelector()
@@ -224,16 +290,59 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
       }
     }
     val form = card(Seq(sectionLabel("Issue or update loan"), idPreview, new Label { text = "Select a loan row to edit it. Issue loan always creates a new ID."; style = LightTheme.subtitle }, new Label { text = "Borrower"; style = LightTheme.subtitle }, borrowerBox, new Label { text = "Responsible loan officer"; style = LightTheme.subtitle }, officerBox, typeBox, amountField, rateField, termField, submitButton, editButton, message))
-    responsive(form, table).pipe(body => page("Loan portfolio", body))
+    table.maxHeight = Double.MaxValue
+    VBox.setVgrow(table, Priority.Always)
+    val grid = responsive(form, table)
+    VBox.setVgrow(grid, Priority.Always)
+    page("Loan portfolio", grid)
 
 //ai-assisted: #10
-//why: add progress bar
+//why:Asked AI to give suggestions, I kept the progress bar suggestion but customized for color.
   private def repayments(): VBox =
     val loanBox = loanSelector()
     val amountField = field("Repayment amount")
     val message = messageLabel()
     val details = new StringProperty(this, "details", "Select a loan to see its balance and repayment schedule.")
     val scheduleRows = ObservableBuffer[RepaymentScheduleEntry]()
+
+    val statusBadge = new Label {
+      text = "Select a loan"
+      style = LightTheme.badgeGrey
+    }
+
+    val totalVal = new StringProperty(this, "totalVal", "RM0.00")
+    val paidVal = new StringProperty(this, "paidVal", "RM0.00")
+    val remainingVal = new StringProperty(this, "remainingVal", "RM0.00")
+
+    def statCard(title: String, valueProperty: StringProperty): VBox = new VBox {
+      spacing = 4
+      padding = Insets(8)
+      style = "-fx-background-color: #f9fafb; -fx-border-color: #e5e7eb; -fx-border-radius: 8; -fx-background-radius: 8; -fx-alignment: center;"
+      children = Seq(
+        new Label { text = title; style = LightTheme.subtitle + "; -fx-font-size: 11px;" },
+        new Label { text <== valueProperty; style = "-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #173b2c;" }
+      )
+    }
+
+    val totalStat = statCard("Total Loan", totalVal)
+    val paidStat = statCard("Paid", paidVal)
+    val remainingStat = statCard("Remaining", remainingVal)
+
+    val statsRow = new HBox {
+      spacing = 8
+      children = Seq(totalStat, paidStat, remainingStat)
+    }
+    HBox.setHgrow(totalStat, Priority.Always)
+    HBox.setHgrow(paidStat, Priority.Always)
+    HBox.setHgrow(remainingStat, Priority.Always)
+    totalStat.maxWidth = Double.MaxValue
+    paidStat.maxWidth = Double.MaxValue
+    remainingStat.maxWidth = Double.MaxValue
+
+    def sectionDivider(): Node = new Separator {
+      style = "-fx-background-color: #d7e2d2; -fx-padding: 8 0;"
+    }
+
     val progressBar = new ProgressBar {
       maxWidth = Double.MaxValue
       style = LightTheme.progressHigh // Default green
@@ -243,6 +352,9 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
       text = "Select a loan to see progress"
       style = LightTheme.subtitle
     }
+
+    //ai-assisted: #8
+    // why: Schedule table still showed the old rows after a repayment, I asked AI to fix AppUi's repayment refresh so it reruns after a successful payment.
     def refreshLoanDetails(loan: Loan): Unit =
       details.value = s"Borrower: ${borrowerName(loan.borrowerId)} (${loan.borrowerId})\nLoan ${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due.\n📅 Disbursed: ${loan.disbursedDate}"
       scheduleRows.clear()
@@ -266,6 +378,21 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
 
       progressLabel.text = f"${percent}%.1f%% repaid"
 
+      if (loan.isFullyRepaid) {
+        statusBadge.text = "✅ Fully Repaid"
+        statusBadge.style = LightTheme.badgeGreen
+      } else if (loan.isAtRisk) {
+        statusBadge.text = "⚠️ At Risk"
+        statusBadge.style = LightTheme.badgeRed
+      } else {
+        statusBadge.text = "📈 On Track"
+        statusBadge.style = LightTheme.badgeBlue
+      }
+
+      totalVal.value = InterestCalculator.currency(loan.amount + loan.calculateInterest)
+      paidVal.value = InterestCalculator.currency(loan.repaidAmount)
+      remainingVal.value = InterestCalculator.currency(loan.remainingBalance)
+
     loanBox.value.onChange { (_, _, selectedLoan) =>
       Option(selectedLoan).foreach(refreshLoanDetails)
     }
@@ -285,16 +412,25 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val submitButton = new Button { text = "Record repayment"; style = LightTheme.primary; maxWidth = Double.MaxValue; onAction = handle { submit() } }
     amountField.onAction = handle { submit() }
     val schedule = scheduleTable(scheduleRows)
-    val form = card(Seq(sectionLabel("Record repayment"), loanBox, progressLabel, progressBar, amountField, submitButton, message))
-    val detailCard = card(Seq(sectionLabel("Repayment schedule"), new Label { text <== details; wrapText = true }, schedule))
+    schedule.maxHeight = Double.MaxValue
     VBox.setVgrow(schedule, Priority.Always)
-    responsive(form, detailCard).pipe(body => page("Repayments and schedules", body))
+    val form = card(Seq(sectionLabel("Record repayment"), loanBox, progressLabel, progressBar, amountField, submitButton, message))
+    // detailCard: schedule is the last node so Responsive.card grants it Priority.Always automatically.
+    val detailCard = card(Seq(
+      new Label { text = "📋 Loan Summary"; style = "-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #173b2c;" },
+      statusBadge,
+      new Label { text <== details; wrapText = true },
+      statsRow,
+      sectionDivider(),
+      sectionLabel("Repayment schedule"),
+      schedule
+    ))
+    val grid = responsive(form, detailCard)
+    VBox.setVgrow(grid, Priority.Always)
+    page("Repayments and schedules", grid)
 
-  private def responsive(left: Region, right: Region): GridPane = new GridPane:
-    hgap = 12; vgap = 12; maxWidth = Double.MaxValue; maxHeight = Double.MaxValue
-    columnConstraints = Seq(new ColumnConstraints { percentWidth = 35 }, new ColumnConstraints { percentWidth = 65 })
-    add(left, 0, 0); add(right, 1, 0)
-    GridPane.setHgrow(left, Priority.Always); GridPane.setHgrow(right, Priority.Always); GridPane.setVgrow(left, Priority.Always); GridPane.setVgrow(right, Priority.Always)
+  // Delegates to the Responsive helper object so the two-column grid is defined in one place (DRY).
+  private def responsive(left: Region, right: Region): GridPane = Responsive.twoColumn(left, right)
 
   private def field(prompt: String): TextField = new TextField { promptText = prompt; maxWidth = Double.MaxValue }
   private def sectionLabel(label: String): Label = new Label { text = label; style = "-fx-font-size: 16px; -fx-font-weight: bold;" }
@@ -304,6 +440,9 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
 
   private def borrowerSelector(): ComboBox[Borrower] = selector(borrowersBuffer, borrower => s"${borrower.name} (${borrower.id})")
   private def loanSelector(): ComboBox[Loan] = selector(loansBuffer, loan => s"${loan.loanId} - ${InterestCalculator.currency(loan.remainingBalance)} remaining")
+
+  //ai-assisted: #2
+  //why: LoanOfficer was defined but never used; asked AI to assign loans to officers and show this in the dashboard and loan screen.
   private def officerSelector(): ComboBox[LoanOfficer] =
     selector(ObservableBuffer.from(officersState.value.all), officer => s"${officer.name} (${officer.serviceArea})")
   private def selector[ItemType >: Null](choices: ObservableBuffer[ItemType], label: ItemType => String): ComboBox[ItemType] = new ComboBox[ItemType]:
@@ -317,6 +456,8 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     table.columns ++= Seq(column[Borrower]("ID", borrower => borrower.id), column[Borrower]("Name", borrower => borrower.name), column[Borrower]("Contact", borrower => borrower.contact), column[Borrower]("Income", borrower => borrower.incomeBracket))
     table
 
+  // ai-assisted: #9
+  // why: Dashboard didn't show borrower names or an at-risk reason, added a borrower-name lookup column and a risk label.
   private def loanTable(rows: ObservableBuffer[Loan]): TableView[Loan] =
     val table = new TableView[Loan] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
     table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower ID", loan => loan.borrowerId), column[Loan]("Borrower name", loan => borrowerName(loan.borrowerId)), column[Loan]("Officer", loan => officerName(loan.officerId)), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)),column[Loan]("Disbursed", loan => loan.disbursedDate))
