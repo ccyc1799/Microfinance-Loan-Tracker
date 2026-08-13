@@ -20,6 +20,9 @@ object LoanValidator:
 
   // ai-assisted: #3
   // why: I asked AI to remove manual ID format validation since IDs are now auto-generated, never user-typed.
+
+  // ai-assisted: #4
+  // why: I asked AI to validate contact numbers, then rewrote the regex to match Malaysian mobile format instead of the generic check it gave.
   def borrower(name: String, id: String, contact: String, income: String): Either[Throwable, Borrower] =
     for
       validName <- nonBlank(name, "Name")

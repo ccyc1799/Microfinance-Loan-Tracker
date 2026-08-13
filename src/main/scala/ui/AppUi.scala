@@ -13,7 +13,7 @@ import scalafx.scene.layout.*
 import scalafx.util.StringConverter
 import util.{LoanValidator, Persistence}
 
-/** Centralises the light visual language shared by the responsive views. */
+//Styles
 object LightTheme:
   val root = "-fx-background-color: #f4f7f2;"
   val card = "-fx-background-color: #ffffff; -fx-background-radius: 12; -fx-border-color: #d7e2d2; -fx-border-radius: 12; -fx-effect: dropshadow(gaussian, #18392a18, 8, 0.12, 0, 2);"
@@ -22,6 +22,9 @@ object LightTheme:
   val title = "-fx-text-fill: #173b2c; -fx-font-size: 25px; -fx-font-weight: bold;"
   val subtitle = "-fx-text-fill: #587064;"
   val table = "-fx-background-color: white; -fx-border-color: #d7e2d2; -fx-border-radius: 8; -fx-table-cell-border-color: #e6ede4;"
+
+  // ai-assisted: #12
+  // why: Re-prompted AI to move the inline styles from #11 into LightTheme, so they're reusable and consistent
   val progressLow = "-fx-accent: #e53935; -fx-background-radius: 8;" // Red: 0-30%
   val progressMedium = "-fx-accent: #fb8c00; -fx-background-radius: 8;" // Orange: 30-70%
   val progressHigh = "-fx-accent: #43a047; -fx-background-radius: 8;" // Green: 70-100%
@@ -31,15 +34,12 @@ object LightTheme:
   val badgeBlue = "-fx-background-color: #dbeafe; -fx-text-fill: #1e40af; -fx-padding: 4 8; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;"
   val badgeGrey = "-fx-background-color: #f3f4f6; -fx-text-fill: #374151; -fx-padding: 4 8; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;"
 
-/**
- * Centralises all reusable layout builders so they are defined exactly once
- * and referenced from every screen via delegation — satisfies DRY (rubric S1-13).
- */
+// ai-assisted: #13
+// why: I asked AI to combine my duplicated page/card/twoColumn layout helpers into one reusable object.
 object Responsive:
-  /**
-   * Wraps a titled page body in a VBox whose body region grows to fill available height.
-   * Sets maxHeight so the page itself stretches when the window is resized.
-   */
+
+  // ai-assisted: #14
+  // why: Asked AI why detailCard content was cut off on a resized window, suggested to wrap the body in a ScrollPane
   def page(titleText: String, body: Region): VBox = new VBox:
     spacing = 12
     maxWidth = Double.MaxValue
@@ -57,11 +57,6 @@ object Responsive:
     }, scrollableBody)
     VBox.setVgrow(scrollableBody, Priority.Always)
 
-  /**
-   * Wraps nodes in a padded card VBox.
-   * maxHeight allows the card to grow vertically when placed in a growing parent.
-   * The last node receives Priority.Always so scrollable/table content fills the card.
-   */
   def card(nodes: Seq[Node]): VBox = new VBox:
     spacing = 8
     padding = Insets(16)
@@ -74,10 +69,6 @@ object Responsive:
       case _ =>
     }
 
-  /**
-   * Lays out two regions side-by-side: left 35%, right 65%.
-   * maxHeight and Vgrow on both cells let the grid fill available height on resize.
-   */
   def twoColumn(left: Region, right: Region): GridPane = new GridPane:
     hgap = 12; vgap = 12
     maxWidth = Double.MaxValue; maxHeight = Double.MaxValue
@@ -91,11 +82,12 @@ object Responsive:
     left.maxWidth  = Double.MaxValue; left.maxHeight  = Double.MaxValue
     right.maxWidth = Double.MaxValue; right.maxHeight = Double.MaxValue
 
-/** Builds the four responsive screens and coordinates UI state with persistence. */
+// Builds the four responsive screens and coordinates UI state with persistence.
 // Suppresses deprecation warnings from ScalaFX's `handle { ... }` idiom (deprecated since R19),
-// which the assignment rubric (S2-6) explicitly requires over the Java setOnAction(...) style.
 @scala.annotation.nowarn("cat=deprecation")
 class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loan], initialOfficers: Repository[LoanOfficer]):
+
+  // Private so screens can only update borrower/loan/officer data through state = updatedRepo, keeping the ObservableBuffer sync reliable.
   private val borrowersState = ObjectProperty(initialBorrowers)
   private val loansState = ObjectProperty(initialLoans)
   private val officersState = ObjectProperty(initialOfficers)
@@ -108,7 +100,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
   borrowersState.onChange { (_, _, newRepo) => borrowersBuffer.setAll(newRepo.all*) }
   loansState.onChange { (_, _, newRepo) => loansBuffer.setAll(newRepo.all*) }
 
-  // maxWidth/maxHeight allow the content pane to fill the BorderPane centre cell on resize.
+  // maxWidth/maxHeight allow the content pane to fill the BorderPane center cell on resize.
   private val content = new StackPane {
     padding = Insets(16)
     style = LightTheme.root
@@ -145,7 +137,6 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
   private def showLoans(): Unit = content.children = Seq(loans())
   private def showRepayments(): Unit = content.children = Seq(repayments())
 
-  // Delegates to the Responsive helper object so page/card logic is defined in one place (DRY).
   private def page(titleText: String, body: Region): VBox = Responsive.page(titleText, body)
   private def card(nodes: Seq[Node]): VBox = Responsive.card(nodes)
 
@@ -229,7 +220,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     page("Borrower management", grid)
 
   // ai-assisted: #3
-  // why: Auto-generated loan IDs the same way as borrower IDs, removing the manual loan ID field.
+  // why: Auto-generated loan IDs the similar way as borrower IDs, removing the manual loan ID field.
   private def loans(): VBox =
     val borrowerBox = borrowerSelector()
     val officerBox = officerSelector()
@@ -305,6 +296,8 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     val details = new StringProperty(this, "details", "Select a loan to see its balance and repayment schedule.")
     val scheduleRows = ObservableBuffer[RepaymentScheduleEntry]()
 
+    // ai-assisted: #11
+    // why: I asked AI to add a status badge and stat cards showing Total/Paid/Remaining, but rejected the first version.
     val statusBadge = new Label {
       text = "Select a loan"
       style = LightTheme.badgeGrey
@@ -356,7 +349,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     //ai-assisted: #8
     // why: Schedule table still showed the old rows after a repayment, I asked AI to fix AppUi's repayment refresh so it reruns after a successful payment.
     def refreshLoanDetails(loan: Loan): Unit =
-      details.value = s"Borrower: ${borrowerName(loan.borrowerId)} (${loan.borrowerId})\nLoan ${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due.\n📅 Disbursed: ${loan.disbursedDate}"
+      details.value = s"Borrower: ${borrowerName(loan.borrowerId)} (${loan.borrowerId})\nLoan ${loan.loanId}: ${InterestCalculator.currency(loan.remainingBalance)} remaining of ${InterestCalculator.currency(loan.totalDue)} total due.\nDisbursed: ${loan.disbursedDate}"
       scheduleRows.clear()
       scheduleRows.addAll(remainingSchedule(loan))
 
@@ -382,7 +375,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
         statusBadge.text = "✅ Fully Repaid"
         statusBadge.style = LightTheme.badgeGreen
       } else if (loan.isAtRisk) {
-        statusBadge.text = "⚠️ At Risk"
+        statusBadge.text = "\uD83D\uDEA8 At Risk"
         statusBadge.style = LightTheme.badgeRed
       } else {
         statusBadge.text = "📈 On Track"
@@ -396,6 +389,7 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
     loanBox.value.onChange { (_, _, selectedLoan) =>
       Option(selectedLoan).foreach(refreshLoanDetails)
     }
+
     def submit(): Unit = Option(loanBox.value.value) match
       case None => showError(message, "Select a loan before recording a repayment.")
       case Some(loan) => LoanValidator.repayment(amountField.text.value, loan) match
@@ -453,19 +447,32 @@ class AppUi(initialBorrowers: Repository[Borrower], initialLoans: Repository[Loa
 
   private def borrowerTable(): TableView[Borrower] =
     val table = new TableView[Borrower] { items = borrowersBuffer; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
-    table.columns ++= Seq(column[Borrower]("ID", borrower => borrower.id), column[Borrower]("Name", borrower => borrower.name), column[Borrower]("Contact", borrower => borrower.contact), column[Borrower]("Income", borrower => borrower.incomeBracket))
+    table.columns ++= Seq(
+      column[Borrower]("ID", borrower => borrower.id),
+      column[Borrower]("Name", borrower => borrower.name),
+      column[Borrower]("Contact", borrower => borrower.contact),
+      column[Borrower]("Income", borrower => borrower.incomeBracket))
     table
 
   // ai-assisted: #9
   // why: Dashboard didn't show borrower names or an at-risk reason, added a borrower-name lookup column and a risk label.
   private def loanTable(rows: ObservableBuffer[Loan]): TableView[Loan] =
     val table = new TableView[Loan] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
-    table.columns ++= Seq(column[Loan]("Loan ID", loan => loan.loanId), column[Loan]("Borrower ID", loan => loan.borrowerId), column[Loan]("Borrower name", loan => borrowerName(loan.borrowerId)), column[Loan]("Officer", loan => officerName(loan.officerId)), column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }), column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)),column[Loan]("Disbursed", loan => loan.disbursedDate))
+    table.columns ++= Seq(
+      column[Loan]("Loan ID", loan => loan.loanId),
+      column[Loan]("Borrower ID", loan => loan.borrowerId),
+      column[Loan]("Borrower name", loan => borrowerName(loan.borrowerId)),
+      column[Loan]("Officer", loan => officerName(loan.officerId)),
+      column[Loan]("Type", loan => loan match { case _: EmergencyLoan => "Emergency"; case _ => "Micro-business" }),
+      column[Loan]("Balance", loan => InterestCalculator.currency(loan.remainingBalance)),
+      column[Loan]("Disbursed", loan => loan.disbursedDate))
     table
 
   private def scheduleTable(rows: ObservableBuffer[RepaymentScheduleEntry]): TableView[RepaymentScheduleEntry] =
     val table = new TableView[RepaymentScheduleEntry] { items = rows; columnResizePolicy = TableView.ConstrainedResizePolicy; style = LightTheme.table }
-    table.columns ++= Seq(column[RepaymentScheduleEntry]("Month", entry => entry.monthNumber.toString), column[RepaymentScheduleEntry]("Amount remaining", entry => InterestCalculator.currency(entry.amountDue)))
+    table.columns ++= Seq(
+      column[RepaymentScheduleEntry]("Month", entry => entry.monthNumber.toString),
+      column[RepaymentScheduleEntry]("Amount remaining", entry => InterestCalculator.currency(entry.amountDue)))
     table
 
   private def column[ItemType](heading: String, extract: ItemType => String): TableColumn[ItemType, String] = new TableColumn[ItemType, String]:

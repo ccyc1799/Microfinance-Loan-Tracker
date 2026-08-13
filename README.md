@@ -22,7 +22,13 @@ sbt clean compile
 sbt run
 ```
 
-The application stores its CSV data in `src/main/resources/borrowers.csv` and `src/main/resources/loans.csv`. Those files are loaded again when the application restarts.
+The application stores its data in `src/main/resources/borrowers.csv`,
+`src/main/resources/loans.csv`, and `src/main/resources/officers.csv`.
+Those files are loaded again when the application restarts.
+
+A seed `officers.csv` with sample loan officers is included in
+`src/main/resources/`, so the Loans screen has an officer to assign
+without any manual setup.
 
 ## Design notes
 
@@ -30,7 +36,7 @@ The application stores its CSV data in `src/main/resources/borrowers.csv` and `s
 
 ## AI-use summary
 
-AI was used as a development assistant for brainstorming, ScalaFX refactoring, and compile-error diagnosis. Each assisted code block is tagged with an `ai-assisted` log number; the corresponding details belong in `ai/interaction_log.md`. The student must review every line and sign the declaration before submission.
+AI was used as a development assistant for brainstorming, ScalaFX refactoring, and compile-error diagnosis. Each assisted code block is tagged with an `ai-assisted` log number; the corresponding details belong in `ai/interaction_log.md`.
 
 ## Third-party citations
 

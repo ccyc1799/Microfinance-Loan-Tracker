@@ -21,3 +21,13 @@ Found that duplicate borrowers could still be registered and fixed it. Added an 
 
 ## 2026-08-01
 Tightened duplicate checks further, borrowers can no longer be registered with a name or contact that already exists. 
+
+## 2026-08-02
+I completely improved repayment screen UI to make it more visually polished and user-friendly. The original screen was minimal – just a loan dropdown, amount field, submit button, and schedule table. I added several new features to make it more informative and visually engaging. I added progress bar with dynamic colors and loan summary cards with status badge.
+
+
+## 2026-08-04
+Noticed that the repayment schedule detail card on the Repayments screen was getting cut off when the window wasn't maximized,the borrower/loan details and schedule table became unreachable instead of resizing properly.
+Fixed it by wrapping the page body in a ScrollPane with fitToWidth = true, so the layout stays full-width but scrolls vertically instead of clipping. Since this was added to the shared Responsive.page helper, the fix applies automatically across all four screens without needing to touch each one individually.  
+
+Ran sbt clean compile to confirm project compile with zero warnings.

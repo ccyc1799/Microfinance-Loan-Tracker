@@ -34,7 +34,6 @@ case class LoanOfficer(id: String, name: String, contact: String, serviceArea: S
 case class RepaymentScheduleEntry(monthNumber: Int, amountDue: Double)
 
 /** Defines the common contract for all loan products. */
-
 sealed trait Loan extends Identified, Repayable:
   def loanId: String
   def id: String = loanId
