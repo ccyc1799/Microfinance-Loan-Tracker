@@ -9,6 +9,6 @@ I, the student named on the cover page, declare that:
 
 
 Student signature: **YenChing**  
-Date: **14/8/2026**  
+Date: **13/8/2026**  
 
 Submitting without a signed declaration voids the AI-integration component AND blocks the viva.

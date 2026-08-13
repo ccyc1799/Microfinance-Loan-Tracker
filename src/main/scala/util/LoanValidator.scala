@@ -1,11 +1,8 @@
-/**loan validator*/
-
 package util
 
 import models.*
 import scala.util.Try
 
-/** Validates user-entered details before immutable domain objects are created. */
 object LoanValidator:
   private def nonBlank(value: String, label: String): Either[Throwable, String] =
     Option(value.trim).filter(_.nonEmpty).toRight(IllegalArgumentException(s"$label is required."))

@@ -1,5 +1,3 @@
-/**persistence*/
-
 package util
 
 import java.nio.charset.StandardCharsets
@@ -8,7 +6,7 @@ import models.*
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
-/** Reads and writes the application's small CSV data files using guarded operations. */
+// Reads and writes the application's small CSV data files using guarded operations.
 object Persistence:
   private val resourceFolder: Path = Paths.get("src", "main", "resources")
   private val borrowersPath: Path = resourceFolder.resolve("borrowers.csv")

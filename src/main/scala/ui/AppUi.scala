@@ -1,4 +1,3 @@
-//AppUi.scala
 package ui
 
 import java.time.LocalDate
